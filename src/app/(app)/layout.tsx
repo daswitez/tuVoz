@@ -5,6 +5,7 @@ import { ROLES } from "@/lib/tipos";
 import { NavInferior, NavLateral } from "@/components/navegacion";
 import { obtenerContexto } from "@/lib/contexto";
 import { SelectorSucursal } from "@/components/selector-sucursal";
+import { Asistente } from "@/components/asistente/asistente";
 import { cerrarSesion } from "../(auth)/actions";
 
 async function InfoNegocio() {
@@ -83,6 +84,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <main className="flex-1 overflow-y-auto px-4 pb-28 pt-5 lg:px-10 lg:pb-10 lg:pt-8">{children}</main>
       </div>
       <NavInferior />
+      <Asistente />
     </div>
   );
 }

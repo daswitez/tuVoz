@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { LayoutDashboard, Package, Tags, Receipt, Plus, Users, MapPin } from "lucide-react";
+import { LayoutDashboard, Package, Tags, Receipt, Sparkles, Users, MapPin } from "lucide-react";
+import { EVENTO_ABRIR } from "./asistente/asistente";
 
 export const ENLACES = [
   { href: "/", label: "Dashboard", icono: LayoutDashboard },
@@ -40,7 +41,7 @@ function NavLateralBase({ ruta }: { ruta: string }) {
   );
 }
 
-/** Barra inferior para celular, con botón central de nueva venta (luego: micrófono del asistente). */
+/** Barra inferior para celular, con botón central que abre el asistente. */
 function NavInferiorBase({ ruta }: { ruta: string }) {
   const [a, b, c, d] = ENLACES;
   const item = ({ href, label, icono: Icono }: (typeof ENLACES)[number]) => (
@@ -61,13 +62,13 @@ function NavInferiorBase({ ruta }: { ruta: string }) {
     <nav className="fixed inset-x-3 bottom-3 z-30 flex items-center rounded-full bg-white/95 px-2 shadow-lg ring-1 ring-black/5 backdrop-blur lg:hidden">
       {item(a)}
       {item(b)}
-      <Link
-        href="/ventas/nueva"
-        aria-label="Nueva venta"
-        className="mx-1 grid size-12 shrink-0 place-items-center rounded-full bg-oscuro text-white shadow-md"
+      <button
+        onClick={() => window.dispatchEvent(new Event(EVENTO_ABRIR))}
+        aria-label="Abrir asistente"
+        className="mx-1 grid size-12 shrink-0 place-items-center rounded-full bg-oscuro text-miel shadow-md"
       >
-        <Plus className="size-6" />
-      </Link>
+        <Sparkles className="size-6" />
+      </button>
       {item(c)}
       {item(d)}
     </nav>

@@ -1,0 +1,575 @@
+import "server-only";
+import { Type, type FunctionDeclaration } from "@google/genai";
+import { obtenerContexto } from "@/lib/contexto";
+import { cantidad as fmtCantidad, dinero } from "@/lib/formato";
+import type { Ejecutada, Origen, Propuesta, ResultadoHerramienta } from "./tipos";
+
+type Ctx = Awaited<ReturnType<typeof obtenerContexto>>;
+
+// ---------------------------------------------------------------------------
+// Declaraciones (lo que el modelo "ve")
+// ---------------------------------------------------------------------------
+
+export const DECLARACIONES: FunctionDeclaration[] = [
+  {
+    name: "buscar_productos",
+    description:
+      "Busca productos del catálogo por nombre aproximado (tolera errores, tildes y sinónimos). Úsala SIEMPRE antes de proponer una venta, traspaso o entrada, para obtener el producto_id. Devuelve candidatos ordenados por parecido.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: { texto: { type: Type.STRING, description: "Lo que dijo el usuario sobre el producto, ej: 'tela oveja tomé 50 metros'" } },
+      required: ["texto"],
+    },
+  },
+  {
+    name: "listar_sucursales",
+    description: "Lista las sucursales del negocio a las que el usuario tiene acceso y cuál está activa.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+  {
+    name: "consultar_ventas",
+    description: "Resumen de ventas de un periodo en la sucursal activa (o todas): total, cantidad de ventas, ganancia y productos más vendidos.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        periodo: { type: Type.STRING, enum: ["hoy", "ayer", "semana", "mes"], description: "Periodo a consultar" },
+      },
+      required: ["periodo"],
+    },
+  },
+  {
+    name: "ultimas_ventas",
+    description: "Lista las últimas ventas (para anular una o responder preguntas).",
+    parameters: {
+      type: Type.OBJECT,
+      properties: { cantidad: { type: Type.INTEGER, description: "Cuántas, entre 1 y 10 (por defecto 5)" } },
+    },
+  },
+  {
+    name: "productos_stock_bajo",
+    description: "Productos cuyo stock está en o por debajo del mínimo configurado, en la sucursal activa.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+  {
+    name: "proponer_venta",
+    description:
+      "Prepara una venta para que el usuario la confirme. NO la registra todavía. Después de llamarla, resume la venta y pregunta si confirma.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        items: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              producto_id: { type: Type.STRING, description: "id obtenido de buscar_productos" },
+              cantidad: { type: Type.NUMBER, description: "Cantidad en la unidad del producto" },
+              precio_unitario: { type: Type.NUMBER, description: "Solo si el usuario dijo un precio distinto al de lista" },
+            },
+            required: ["producto_id", "cantidad"],
+          },
+        },
+        sucursal_id: { type: Type.STRING, description: "Solo si el usuario indicó otra sucursal" },
+        nota: { type: Type.STRING, description: "Nota opcional: cliente, forma de pago..." },
+      },
+      required: ["items"],
+    },
+  },
+  {
+    name: "proponer_traspaso",
+    description: "Prepara un traspaso de stock entre dos sucursales para que el usuario lo confirme. NO lo ejecuta todavía.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        producto_id: { type: Type.STRING },
+        cantidad: { type: Type.NUMBER },
+        origen_sucursal_id: { type: Type.STRING, description: "Si no se indica, la sucursal activa" },
+        destino_sucursal_id: { type: Type.STRING },
+        nota: { type: Type.STRING },
+      },
+      required: ["producto_id", "cantidad", "destino_sucursal_id"],
+    },
+  },
+  {
+    name: "proponer_entrada",
+    description: "Prepara el registro de mercadería que llegó (suma stock) para que el usuario lo confirme. NO lo ejecuta todavía.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        producto_id: { type: Type.STRING },
+        cantidad: { type: Type.NUMBER },
+        sucursal_id: { type: Type.STRING, description: "Si no se indica, la sucursal activa" },
+        nota: { type: Type.STRING, description: "Ej: proveedor" },
+      },
+      required: ["producto_id", "cantidad"],
+    },
+  },
+  {
+    name: "proponer_anulacion",
+    description: "Prepara la anulación de una venta (devuelve el stock) para que el usuario la confirme. Usa ultimas_ventas para obtener el venta_id.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: { venta_id: { type: Type.STRING } },
+      required: ["venta_id"],
+    },
+  },
+  {
+    name: "confirmar_accion",
+    description: "Ejecuta la acción propuesta pendiente. Llámala SOLO cuando el usuario confirme explícitamente (sí, dale, confirmo, correcto...).",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+  {
+    name: "cancelar_accion",
+    description: "Descarta la acción propuesta pendiente (el usuario dijo que no o quiere cambiarla).",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+];
+
+export function instrucciones(ctx: Ctx, origen: Origen) {
+  const hoy = new Intl.DateTimeFormat("es", { dateStyle: "full", timeStyle: "short" }).format(new Date());
+  const permisos = ctx.esAdmin
+    ? "Puede vender, registrar mercadería, hacer traspasos, anular cualquier venta y ver costos/ganancias."
+    : "Es EMPLEADO: puede vender, registrar mercadería que llega y anular solo sus propias ventas de los últimos 30 minutos. NO puede hacer traspasos ni ver costos o ganancias.";
+  return `Eres el asistente de "${ctx.negocio.nombre}", un comercio. Hablas español neutro latinoamericano, cálido y MUY breve${origen === "voz" ? " (te escuchan por voz: frases cortas, sin listas largas, sin símbolos, sin emojis)" : ""}.
+Fecha y hora: ${hoy}. Moneda: ${ctx.negocio.moneda}.
+Usuario: ${ctx.nombre}. ${permisos}
+Sucursal activa: ${ctx.sucursal ? ctx.sucursal.nombre : "ninguna (está viendo todas; para vender pregunta en cuál sucursal)"}.
+
+Cómo trabajas:
+- Para cualquier producto que mencione el usuario, primero usa buscar_productos. Nunca inventes ids, precios ni stock.
+- Si hay un candidato claramente mejor que el resto, úsalo. Si la búsqueda dice "ambiguo", o hay varios parecidos, NUNCA elijas por tu cuenta: pregunta cuál, mencionando las opciones por su nombre (diferéncialas por lo que cambia, ej: "¿la de 50 m o la de 25 m?"). Si no hay ninguno, dilo.
+- Responde en texto plano: sin markdown, sin asteriscos ni viñetas.
+- "Registra 2 ventas de X" significa vender 2 unidades de X (cantidad 2) en una sola venta. Si la unidad del producto es metro/kg y la cantidad es ambigua, pregunta.
+- Si falta un dato imprescindible (cantidad, sucursal de destino), pregúntalo en una sola frase.
+- Para registrar algo usa las herramientas proponer_*: eso muestra una tarjeta. Luego resume en una frase y pregunta "¿Confirmo?". Solo cuando el usuario diga que sí, llama a confirmar_accion. Si dice que no o cambia algo, llama a cancelar_accion y vuelve a proponer.
+- Si una herramienta devuelve un error, explícalo en palabras simples y sugiere qué hacer.
+- Para preguntas o sugerencias sobre el negocio usa consultar_ventas, ultimas_ventas y productos_stock_bajo; responde con los números y una sugerencia concreta si viene al caso.
+- No hables de temas ajenos al negocio.`;
+}
+
+// ---------------------------------------------------------------------------
+// Ejecución
+// ---------------------------------------------------------------------------
+
+const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" ? Number(v.replace(",", ".")) : NaN);
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function resolverSucursal(ctx: Ctx, id?: string) {
+  if (!id) return ctx.sucursal;
+  return ctx.sucursales.find((s) => s.id === id) ?? null;
+}
+
+async function cargarProducto(ctx: Ctx, id?: string) {
+  if (!id) return null;
+  const { data } = await ctx.supabase
+    .from("productos")
+    .select("id, nombre, unidad, precio_venta")
+    .eq("id", id)
+    .eq("negocio_id", ctx.negocio.id)
+    .eq("activo", true)
+    .maybeSingle();
+  return data;
+}
+
+async function stockEn(ctx: Ctx, productoId: string, sucursalId: string) {
+  const { data } = await ctx.supabase
+    .from("stock_sucursal")
+    .select("stock")
+    .eq("producto_id", productoId)
+    .eq("sucursal_id", sucursalId)
+    .maybeSingle();
+  return Number(data?.stock ?? 0);
+}
+
+function rangoPeriodo(periodo: string) {
+  const ahora = new Date();
+  const inicioHoy = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
+  switch (periodo) {
+    case "ayer": {
+      const desde = new Date(inicioHoy);
+      desde.setDate(desde.getDate() - 1);
+      return { desde, hasta: inicioHoy };
+    }
+    case "semana": {
+      const desde = new Date(inicioHoy);
+      desde.setDate(desde.getDate() - 6);
+      return { desde, hasta: null };
+    }
+    case "mes":
+      return { desde: new Date(ahora.getFullYear(), ahora.getMonth(), 1), hasta: null };
+    default:
+      return { desde: inicioHoy, hasta: null };
+  }
+}
+
+const error = (mensaje: string): ResultadoHerramienta => ({ respuesta: { error: mensaje } });
+
+export async function ejecutarHerramienta(
+  nombre: string,
+  args: Record<string, unknown>,
+  pendiente: Propuesta | null,
+  origen: Origen,
+): Promise<ResultadoHerramienta> {
+  const r = await ejecutarHerramientaInterna(nombre, args, pendiente, origen);
+  if (r.respuesta.error) console.warn(`[asistente] ${nombre}(${JSON.stringify(args)}) →`, r.respuesta.error);
+  return r;
+}
+
+async function ejecutarHerramientaInterna(
+  nombre: string,
+  args: Record<string, unknown>,
+  pendiente: Propuesta | null,
+  origen: Origen,
+): Promise<ResultadoHerramienta> {
+  const ctx = await obtenerContexto();
+  const m = ctx.negocio.moneda;
+
+  switch (nombre) {
+    case "buscar_productos": {
+      const texto = str(args.texto);
+      if (!texto) return error("Falta el texto a buscar");
+      const { data, error: e } = await ctx.supabase.rpc("buscar_productos", {
+        p_negocio_id: ctx.negocio.id,
+        p_texto: texto,
+        p_sucursal_id: ctx.sucursal?.id ?? null,
+        p_limite: 6,
+      });
+      if (e) return error(e.message);
+      const filas = (data ?? []) as {
+        id: string;
+        nombre: string;
+        unidad: string;
+        precio_venta: number;
+        alias: string[];
+        categoria: string | null;
+        stock_sucursal: number;
+        stock_total: number;
+        puntaje: number;
+      }[];
+      const candidatos = filas.filter((f) => f.puntaje >= 0.2);
+      const productos = candidatos.map((f) => ({
+        producto_id: f.id,
+        nombre: f.nombre,
+        unidad: f.unidad,
+        precio: Number(f.precio_venta),
+        categoria: f.categoria,
+        otros_nombres: f.alias,
+        stock_sucursal_activa: ctx.sucursal ? Number(f.stock_sucursal) : undefined,
+        stock_total: Number(f.stock_total),
+        parecido: Math.round(f.puntaje * 100) / 100,
+      }));
+      // Si hay varios candidatos parecidos, se ofrecen como botones y el modelo debe preguntar.
+      const top = candidatos[0]?.puntaje ?? 0;
+      const empatados = candidatos.filter((f) => top - f.puntaje < 0.15);
+      const ambiguo = empatados.length > 1;
+      return {
+        respuesta: !productos.length
+          ? { productos: [], nota: "No encontré productos parecidos" }
+          : ambiguo
+            ? {
+                productos,
+                ambiguo: true,
+                instruccion: `Hay ${empatados.length} productos igual de parecidos (${empatados.map((f) => f.nombre).join(" / ")}). NO elijas tú: pregunta al usuario cuál es, nombrando las opciones de forma corta. Ya se le muestran como botones.`,
+              }
+            : { productos },
+        opciones:
+          empatados.length > 1 ? empatados.slice(0, 4).map((f) => ({ id: f.id, texto: f.nombre })) : undefined,
+      };
+    }
+
+    case "listar_sucursales":
+      return {
+        respuesta: {
+          sucursales: ctx.sucursales.map((s) => ({ sucursal_id: s.id, nombre: s.nombre })),
+          activa: ctx.sucursal?.nombre ?? "todas",
+        },
+      };
+
+    case "consultar_ventas": {
+      const periodo = str(args.periodo) ?? "hoy";
+      const { desde, hasta } = rangoPeriodo(periodo);
+      let q = ctx.supabase
+        .from("ventas")
+        .select("total, costo_total, costo_completo, venta_items(nombre_producto, cantidad, unidad, subtotal)")
+        .eq("negocio_id", ctx.negocio.id)
+        .eq("estado", "completada")
+        .gte("fecha", desde.toISOString());
+      if (hasta) q = q.lt("fecha", hasta.toISOString());
+      if (ctx.sucursal) q = q.eq("sucursal_id", ctx.sucursal.id);
+      const { data, error: e } = await q;
+      if (e) return error(e.message);
+
+      const ventas = data ?? [];
+      const total = ventas.reduce((s, v) => s + Number(v.total), 0);
+      const conCosto = ventas.filter((v) => v.costo_completo);
+      const porProducto = new Map<string, { cantidad: number; unidad: string; monto: number }>();
+      for (const v of ventas) {
+        for (const i of v.venta_items as { nombre_producto: string; cantidad: number; unidad: string; subtotal: number }[]) {
+          const p = porProducto.get(i.nombre_producto) ?? { cantidad: 0, unidad: i.unidad, monto: 0 };
+          p.cantidad += Number(i.cantidad);
+          p.monto += Number(i.subtotal);
+          porProducto.set(i.nombre_producto, p);
+        }
+      }
+      const masVendidos = [...porProducto.entries()]
+        .sort((a, b) => b[1].monto - a[1].monto)
+        .slice(0, 5)
+        .map(([nombre, p]) => ({ nombre, cantidad: `${fmtCantidad(p.cantidad, p.unidad)}`, monto: dinero(p.monto, m) }));
+
+      return {
+        respuesta: {
+          periodo,
+          sucursal: ctx.sucursal?.nombre ?? "todas",
+          cantidad_ventas: ventas.length,
+          total: dinero(total, m),
+          ticket_promedio: ventas.length ? dinero(total / ventas.length, m) : null,
+          ganancia: ctx.esAdmin
+            ? dinero(conCosto.reduce((s, v) => s + Number(v.total) - Number(v.costo_total), 0), m) +
+              (conCosto.length < ventas.length ? " (solo ventas con costo cargado)" : "")
+            : undefined,
+          mas_vendidos: masVendidos,
+        },
+      };
+    }
+
+    case "ultimas_ventas": {
+      const n = Math.min(10, Math.max(1, Math.round(num(args.cantidad)) || 5));
+      let q = ctx.supabase
+        .from("ventas")
+        .select("id, fecha, total, estado, creado_por, venta_items(nombre_producto, cantidad), creador:perfiles!ventas_creado_por_fkey(nombre)")
+        .eq("negocio_id", ctx.negocio.id)
+        .order("fecha", { ascending: false })
+        .limit(n);
+      if (ctx.sucursal) q = q.eq("sucursal_id", ctx.sucursal.id);
+      const { data, error: e } = await q;
+      if (e) return error(e.message);
+      return {
+        respuesta: {
+          ventas: (data ?? []).map((v) => ({
+            venta_id: v.id,
+            fecha: new Intl.DateTimeFormat("es", { dateStyle: "short", timeStyle: "short" }).format(new Date(v.fecha)),
+            total: dinero(v.total, m),
+            estado: v.estado,
+            productos: (v.venta_items as { nombre_producto: string; cantidad: number }[])
+              .map((i) => `${Number(i.cantidad)} × ${i.nombre_producto}`)
+              .join(", "),
+            registrada_por: (v.creador as unknown as { nombre: string } | null)?.nombre ?? "—",
+          })),
+        },
+      };
+    }
+
+    case "productos_stock_bajo": {
+      const { data: productos } = await ctx.supabase
+        .from("productos")
+        .select("id, nombre, unidad, stock, stock_minimo")
+        .eq("negocio_id", ctx.negocio.id)
+        .eq("activo", true);
+      let stocks: { producto_id: string; stock: number }[] | null = null;
+      if (ctx.sucursal) {
+        const r = await ctx.supabase.from("stock_sucursal").select("producto_id, stock").eq("sucursal_id", ctx.sucursal.id);
+        stocks = r.data;
+      }
+      const bajos = (productos ?? [])
+        .map((p) => ({
+          ...p,
+          actual: stocks ? Number(stocks.find((s) => s.producto_id === p.id)?.stock ?? 0) : Number(p.stock),
+        }))
+        .filter((p) => p.actual <= Number(p.stock_minimo))
+        .slice(0, 15)
+        .map((p) => ({ nombre: p.nombre, stock: fmtCantidad(p.actual, p.unidad), minimo: fmtCantidad(p.stock_minimo, p.unidad) }));
+      return { respuesta: { sucursal: ctx.sucursal?.nombre ?? "todas", productos: bajos } };
+    }
+
+    case "proponer_venta": {
+      const sucursal = resolverSucursal(ctx, str(args.sucursal_id));
+      if (!sucursal) {
+        return error(
+          `Falta elegir la sucursal. Opciones: ${ctx.sucursales.map((s) => `${s.nombre} (${s.id})`).join(", ")}`,
+        );
+      }
+      const entrada = Array.isArray(args.items) ? (args.items as Record<string, unknown>[]) : [];
+      if (!entrada.length) return error("La venta no tiene productos");
+
+      const items: Extract<Propuesta, { tipo: "venta" }>["items"] = [];
+      for (const it of entrada) {
+        const p = await cargarProducto(ctx, str(it.producto_id));
+        if (!p) return error(`No encontré el producto ${String(it.producto_id)}. Búscalo con buscar_productos.`);
+        const cant = num(it.cantidad);
+        if (!(cant > 0)) return error(`Cantidad inválida para ${p.nombre}`);
+        const precio = it.precio_unitario != null && num(it.precio_unitario) >= 0 ? num(it.precio_unitario) : Number(p.precio_venta);
+        const hay = await stockEn(ctx, p.id, sucursal.id);
+        if (!ctx.negocio.permitir_stock_negativo && hay < cant) {
+          return error(`Stock insuficiente de "${p.nombre}" en ${sucursal.nombre}: hay ${fmtCantidad(hay, p.unidad)}.`);
+        }
+        items.push({
+          producto_id: p.id,
+          nombre: p.nombre,
+          unidad: p.unidad,
+          cantidad: cant,
+          precio_unitario: precio,
+          subtotal: Math.round(cant * precio * 100) / 100,
+        });
+      }
+      const propuesta: Propuesta = {
+        tipo: "venta",
+        sucursal: { id: sucursal.id, nombre: sucursal.nombre },
+        items,
+        total: items.reduce((s, i) => s + i.subtotal, 0),
+        nota: str(args.nota) ?? null,
+      };
+      return {
+        respuesta: {
+          estado: "propuesta mostrada al usuario, esperando confirmación",
+          resumen: `${items.map((i) => `${fmtCantidad(i.cantidad, i.unidad)} de ${i.nombre}`).join(", ")} por ${dinero(propuesta.total, m)} en ${sucursal.nombre}`,
+        },
+        pendiente: propuesta,
+      };
+    }
+
+    case "proponer_traspaso": {
+      if (!ctx.esAdmin) return error("Solo el dueño o un administrador puede hacer traspasos");
+      const p = await cargarProducto(ctx, str(args.producto_id));
+      if (!p) return error("No encontré el producto. Búscalo con buscar_productos.");
+      const cant = num(args.cantidad);
+      if (!(cant > 0)) return error("Cantidad inválida");
+      const origenSuc = resolverSucursal(ctx, str(args.origen_sucursal_id));
+      const destino = resolverSucursal(ctx, str(args.destino_sucursal_id));
+      if (!origenSuc || !destino) {
+        return error(`Indica origen y destino. Sucursales: ${ctx.sucursales.map((s) => `${s.nombre} (${s.id})`).join(", ")}`);
+      }
+      if (origenSuc.id === destino.id) return error("El origen y el destino son la misma sucursal");
+      const hay = await stockEn(ctx, p.id, origenSuc.id);
+      if (hay < cant) return error(`En ${origenSuc.nombre} solo hay ${fmtCantidad(hay, p.unidad)} de ${p.nombre}`);
+      const propuesta: Propuesta = {
+        tipo: "traspaso",
+        producto: { id: p.id, nombre: p.nombre, unidad: p.unidad },
+        cantidad: cant,
+        origen: { id: origenSuc.id, nombre: origenSuc.nombre },
+        destino: { id: destino.id, nombre: destino.nombre },
+        nota: str(args.nota) ?? null,
+      };
+      return {
+        respuesta: {
+          estado: "propuesta mostrada al usuario, esperando confirmación",
+          resumen: `Traspasar ${fmtCantidad(cant, p.unidad)} de ${p.nombre} de ${origenSuc.nombre} a ${destino.nombre}`,
+        },
+        pendiente: propuesta,
+      };
+    }
+
+    case "proponer_entrada": {
+      const p = await cargarProducto(ctx, str(args.producto_id));
+      if (!p) return error("No encontré el producto. Búscalo con buscar_productos.");
+      const cant = num(args.cantidad);
+      if (!(cant > 0)) return error("Cantidad inválida");
+      const sucursal = resolverSucursal(ctx, str(args.sucursal_id));
+      if (!sucursal) return error(`¿En qué sucursal? ${ctx.sucursales.map((s) => `${s.nombre} (${s.id})`).join(", ")}`);
+      const propuesta: Propuesta = {
+        tipo: "entrada",
+        producto: { id: p.id, nombre: p.nombre, unidad: p.unidad },
+        cantidad: cant,
+        sucursal: { id: sucursal.id, nombre: sucursal.nombre },
+        nota: str(args.nota) ?? null,
+      };
+      return {
+        respuesta: {
+          estado: "propuesta mostrada al usuario, esperando confirmación",
+          resumen: `Sumar ${fmtCantidad(cant, p.unidad)} de ${p.nombre} al stock de ${sucursal.nombre}`,
+        },
+        pendiente: propuesta,
+      };
+    }
+
+    case "proponer_anulacion": {
+      const id = str(args.venta_id);
+      const { data: v } = id
+        ? await ctx.supabase
+            .from("ventas")
+            .select("id, fecha, total, estado, creado_por, venta_items(nombre_producto, cantidad)")
+            .eq("id", id)
+            .eq("negocio_id", ctx.negocio.id)
+            .maybeSingle()
+        : { data: null };
+      if (!v) return error("No encontré esa venta. Usa ultimas_ventas.");
+      if (v.estado === "anulada") return error("Esa venta ya está anulada");
+      const reciente = Date.now() - new Date(v.fecha).getTime() < 30 * 60 * 1000;
+      if (!ctx.esAdmin && !(v.creado_por === ctx.userId && reciente)) {
+        return error("Solo puedes anular tus propias ventas durante los primeros 30 minutos");
+      }
+      const resumen = (v.venta_items as { nombre_producto: string; cantidad: number }[])
+        .map((i) => `${Number(i.cantidad)} × ${i.nombre_producto}`)
+        .join(", ");
+      return {
+        respuesta: { estado: "propuesta mostrada al usuario, esperando confirmación", resumen: `Anular venta de ${resumen} por ${dinero(v.total, m)}` },
+        pendiente: { tipo: "anulacion", venta: { id: v.id, total: Number(v.total), fecha: v.fecha, resumen } },
+      };
+    }
+
+    case "confirmar_accion": {
+      if (!pendiente) return error("No hay ninguna acción pendiente de confirmar");
+      const r = await ejecutarPropuesta(pendiente, origen);
+      return { respuesta: r.ok ? { ok: true, resultado: r.mensaje } : { error: r.mensaje }, pendiente: r.ok ? null : undefined, ejecutada: r };
+    }
+
+    case "cancelar_accion":
+      return { respuesta: { ok: true, estado: "acción descartada" }, pendiente: null };
+
+    default:
+      return error(`Herramienta desconocida: ${nombre}`);
+  }
+}
+
+/** Ejecuta una propuesta confirmada. Toda la validación final la hacen las funciones SQL. */
+export async function ejecutarPropuesta(p: Propuesta, origen: Origen): Promise<Ejecutada> {
+  const ctx = await obtenerContexto();
+  const m = ctx.negocio.moneda;
+
+  switch (p.tipo) {
+    case "venta": {
+      const { data, error } = await ctx.supabase.rpc("registrar_venta", {
+        p_sucursal_id: p.sucursal.id,
+        p_items: p.items.map((i) => ({ producto_id: i.producto_id, cantidad: i.cantidad, precio_unitario: i.precio_unitario })),
+        p_nota: p.nota ?? null,
+        p_origen: origen,
+      });
+      if (error) return { ok: false, mensaje: error.message };
+      return { ok: true, mensaje: `Venta registrada por ${dinero(p.total, m)}`, enlace: `/ventas/${data as string}` };
+    }
+    case "traspaso": {
+      const { error } = await ctx.supabase.rpc("transferir_stock", {
+        p_producto_id: p.producto.id,
+        p_origen_id: p.origen.id,
+        p_destino_id: p.destino.id,
+        p_cantidad: p.cantidad,
+        p_nota: p.nota ?? null,
+      });
+      if (error) return { ok: false, mensaje: error.message };
+      return {
+        ok: true,
+        mensaje: `Traspaso hecho: ${fmtCantidad(p.cantidad, p.producto.unidad)} de ${p.producto.nombre} a ${p.destino.nombre}`,
+        enlace: `/productos/${p.producto.id}`,
+      };
+    }
+    case "entrada": {
+      const { error } = await ctx.supabase.rpc("mover_stock", {
+        p_producto_id: p.producto.id,
+        p_sucursal_id: p.sucursal.id,
+        p_cantidad: p.cantidad,
+        p_tipo: "entrada",
+        p_nota: p.nota ?? null,
+      });
+      if (error) return { ok: false, mensaje: error.message };
+      return {
+        ok: true,
+        mensaje: `Stock sumado: ${fmtCantidad(p.cantidad, p.producto.unidad)} de ${p.producto.nombre} en ${p.sucursal.nombre}`,
+        enlace: `/productos/${p.producto.id}`,
+      };
+    }
+    case "anulacion": {
+      const { error } = await ctx.supabase.rpc("anular_venta", { p_venta_id: p.venta.id });
+      if (error) return { ok: false, mensaje: error.message };
+      return { ok: true, mensaje: `Venta anulada (${dinero(p.venta.total, m)})`, enlace: `/ventas/${p.venta.id}` };
+    }
+  }
+}
