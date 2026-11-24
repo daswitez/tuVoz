@@ -22,7 +22,7 @@ export default function EquipoPage() {
 }
 
 async function Contenido() {
-  const { supabase, negocio, rol, esAdmin, userId, sucursales } = await obtenerContexto();
+  const { supabase, negocio, rol, esAdmin, userId, sucursales, sucursal } = await obtenerContexto();
 
   const [{ data: miembros }, { data: invitaciones }] = await Promise.all([
     supabase
@@ -105,7 +105,7 @@ async function Contenido() {
             <p className="mb-4 text-sm text-suave">
               Genera un código. La persona crea su cuenta y lo ingresa, o escanea el QR con su celular.
             </p>
-            <FormInvitacion puedeInvitarAdmin={rol === "dueno"} sucursales={sucursales} />
+            <FormInvitacion puedeInvitarAdmin={rol === "dueno"} sucursales={sucursales} sucursalPorDefecto={sucursal?.id} />
           </Tarjeta>
           {activas.map((inv) => (
             <TarjetaInvitacion key={inv.id} {...inv} />

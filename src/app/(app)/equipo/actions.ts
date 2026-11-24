@@ -24,7 +24,7 @@ export async function crearInvitacion(_: EstadoForm, formData: FormData): Promis
     p_rol: datos.data.rol,
     p_usos_max: datos.data.usos === "1" ? 1 : null,
     p_dias: datos.data.dias,
-    p_sucursal_id: datos.data.sucursal_id || null,
+    p_sucursal_id: datos.data.sucursal_id && datos.data.sucursal_id !== "todas" ? datos.data.sucursal_id : null,
   });
   if (error) return { error: error.message };
 

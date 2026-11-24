@@ -111,10 +111,13 @@ export function FilaMiembro({
           </button>
         )}
       </div>
-      {(sucursales.length > 1 || sucursalId) && (
-        <div className="mt-2 flex items-center gap-2 pl-13 text-xs text-suave">
-          <MapPin className="size-3.5 shrink-0" />
-          {puedeAsignar ? (
+      {/* Sucursal: solo aplica a empleados (dueño y administradores siempre ven todas) */}
+      <div className="mt-2 flex items-center gap-2 pl-13 text-xs text-suave">
+        <MapPin className="size-3.5 shrink-0" />
+        {rol !== "empleado" ? (
+          <span>Todas las sucursales (por su cargo)</span>
+        ) : puedeAsignar ? (
+          <>
             <select
               value={sucursalId ?? ""}
               disabled={pendiente}
@@ -122,19 +125,19 @@ export function FilaMiembro({
               onChange={(e) => ejecutar(() => asignarSucursal(userId, e.target.value || null))}
               className="rounded-lg border border-linea bg-white px-2 py-1 text-xs"
             >
-              <option value="">Todas las sucursales</option>
               {sucursales.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.nombre}
                 </option>
               ))}
+              <option value="">Todas las sucursales</option>
             </select>
-          ) : (
-            <span>{sucursales.find((s) => s.id === sucursalId)?.nombre ?? "Todas las sucursales"}</span>
-          )}
-          {rol !== "empleado" && sucursalId && <span>(como {ROLES[rol].nombre.toLowerCase()} igual ve todas)</span>}
-        </div>
-      )}
+            {!sucursalId && <span className="text-miel-fuerte">sin sucursal fija: verá todas, incluso las nuevas</span>}
+          </>
+        ) : (
+          <span>{sucursales.find((s) => s.id === sucursalId)?.nombre ?? "Todas las sucursales"}</span>
+        )}
+      </div>
       <div className="mt-2 empty:hidden">
         <MensajeError mensaje={error} />
       </div>
@@ -145,9 +148,11 @@ export function FilaMiembro({
 export function FormInvitacion({
   puedeInvitarAdmin,
   sucursales,
+  sucursalPorDefecto,
 }: {
   puedeInvitarAdmin: boolean;
   sucursales: { id: string; nombre: string }[];
+  sucursalPorDefecto?: string;
 }) {
   const [estado, onSubmit, pendiente] = useFormAccion(crearInvitacion);
   const [rolElegido, setRolElegido] = useState("empleado");
@@ -164,14 +169,16 @@ export function FormInvitacion({
           <option value="30">30 días</option>
         </Selector>
       </div>
-      {rolElegido === "empleado" && sucursales.length > 1 && (
-        <Selector label="Trabajará en" name="sucursal_id" defaultValue="">
-          <option value="">Todas las sucursales</option>
+      {rolElegido === "empleado" && (
+        // Siempre visible: aunque haya una sola sucursal, el empleado queda asignado a ella
+        // y no ve automáticamente las sucursales que se abran después.
+        <Selector label="Trabajará en" name="sucursal_id" defaultValue={sucursalPorDefecto ?? sucursales[0]?.id ?? "todas"}>
           {sucursales.map((s) => (
             <option key={s.id} value={s.id}>
               {s.nombre}
             </option>
           ))}
+          <option value="todas">Todas las sucursales</option>
         </Selector>
       )}
       <Selector label="Usos" name="usos" defaultValue="1">
