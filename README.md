@@ -1,36 +1,50 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Comerciantes — web
 
-## Getting Started
+App de inventario y ventas para comerciantes, con asistente de voz (fases siguientes).
+Next.js 16 (App Router, Cache Components) + TypeScript + Tailwind + Supabase.
 
-First, run the development server:
+## Puesta en marcha
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. **Crear proyecto en Supabase** (https://supabase.com → New project).
+2. **Ejecutar el esquema**: Supabase → SQL Editor → pegar todo
+   `supabase/migrations/0001_esquema_inicial.sql` → Run.
+   Crea tablas, políticas RLS, funciones (`registrar_venta`, `anular_venta`, `mover_stock`)
+   y el bucket `productos` para las fotos.
+3. **Variables de entorno**: copiar `.env.example` a `.env.local` y completar con
+   Project Settings → API (URL y *publishable key*).
+4. **Desactivar confirmación de correo** (por ahora): Authentication → Sign In / Providers → Email → desactivar
+   *Confirm email* → Save.
+   Si lo dejas activo, agrega `http://localhost:3000/auth/confirm` en
+   Authentication → URL Configuration → Redirect URLs.
+5. `npm install` y `npm run dev` → http://localhost:3000
+
+## Estructura
+
+```
+src/
+  proxy.ts                    protege rutas y refresca la sesión (antes "middleware")
+  lib/
+    contexto.ts               usuario + negocio actual (por request)
+    supabase/                 clientes de servidor y proxy
+    tipos.ts, formato.ts
+  components/                 UI compartida y navegación
+  app/
+    (auth)/                   login, registro
+    (app)/                    dashboard, productos, categorías, ventas
+supabase/migrations/          SQL del esquema
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Decisiones
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Stock solo cambia vía funciones SQL** (`registrar_venta`, `anular_venta`, `mover_stock`),
+  que además dejan un registro en `movimientos_inventario`. Así ventas manuales y del
+  asistente de voz usan exactamente la misma lógica.
+- **Las ventas guardan copia** del nombre, precio y costo del producto en ese momento.
+- **Precio de costo opcional**: la ganancia se calcula solo con ventas cuyos productos tienen costo.
+- **Unidad por producto** (unidad, metro, rollo, kg...) y cantidades decimales: sirve tanto
+  para "2 rollos de 50 m" como para "3,5 metros".
+- **Equipo y cargos**: al registrarse el usuario no tiene negocio; en `/bienvenida` crea uno (queda como
+  **dueño**) o se une con un **código o QR** (`/unirse?codigo=XXXX`). En `/equipo` el dueño/admin
+  genera invitaciones y cambia cargos: dueño (todo), administrador (productos, stock, equipo),
+  empleado (vende y registra mercadería que llega). Cada venta y movimiento guarda quién lo hizo.
+- Eliminar un producto es baja lógica (`activo = false`), para no romper ventas pasadas.
