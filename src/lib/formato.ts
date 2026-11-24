@@ -1,12 +1,25 @@
+// useGrouping "always": en español Intl no separa miles con 4 cifras ("6710"); así queda "6.710".
+const SEPARAR_MILES = { useGrouping: "always" } as unknown as Intl.NumberFormatOptions;
+
 export function dinero(valor: number | null | undefined, moneda = "BOB") {
   if (valor == null) return "—";
   try {
-    return new Intl.NumberFormat("es", { style: "currency", currency: moneda, minimumFractionDigits: 2 }).format(
+    return new Intl.NumberFormat("es", { style: "currency", currency: moneda, minimumFractionDigits: 2, ...SEPARAR_MILES }).format(
       Number(valor),
     );
   } catch {
     return `${moneda} ${Number(valor).toFixed(2)}`;
   }
+}
+
+/** Para cifras grandes destacadas: sin decimales desde 1.000 y sin la moneda (va aparte, en chico). */
+export function cifra(valor: number) {
+  const n = Number(valor);
+  return new Intl.NumberFormat("es", {
+    minimumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2,
+    maximumFractionDigits: Math.abs(n) >= 1000 ? 0 : 2,
+    ...SEPARAR_MILES,
+  }).format(n);
 }
 
 export function cantidad(valor: number, unidad?: string) {
