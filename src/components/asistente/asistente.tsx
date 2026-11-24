@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import type { Content } from "@google/genai";
-import { ArrowRightLeft, Check, Loader2, Mic, MicOff, PackagePlus, Receipt, Send, Sparkles, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, AudioLines, Check, Loader2, Mic, MicOff, PackagePlus, Receipt, Send, Sparkles, Undo2, X } from "lucide-react";
 import { confirmarPropuesta, conversar, usarHerramienta, type Evento } from "@/lib/asistente/acciones";
 import type { Ejecutada, Origen, Propuesta } from "@/lib/asistente/tipos";
 import { cantidad as fmtCantidad } from "@/lib/formato";
 import { iniciarVoz, type ControlVoz } from "./voz";
+import { ModoVoz } from "./modo-voz";
 
 export const EVENTO_ABRIR = "abrir-asistente";
 
@@ -22,6 +23,8 @@ type Mensaje =
 
 type SinId<T> = T extends unknown ? Omit<T, "id"> : never;
 type NuevoMensaje = SinId<Mensaje>;
+
+type MensajeTexto = Extract<Mensaje, { tipo: "usuario" | "asistente" }>;
 
 type EstadoVoz = "apagada" | "conectando" | "escuchando" | "hablando";
 
@@ -47,6 +50,8 @@ export function Asistente() {
   const [texto, setTexto] = useState("");
   const [pensando, iniciarPensar] = useTransition();
   const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("apagada");
+  const [vozMinimizada, setVozMinimizada] = useState(false);
+  const [niveles, setNiveles] = useState<ControlVoz["niveles"] | null>(null);
 
   const historial = useRef<Content[]>([]);
   const pendiente = useRef<Propuesta | null>(null);
@@ -193,7 +198,10 @@ export function Asistente() {
       voz.current.detener();
       return;
     }
+    setVozMinimizada(false);
+    setEstadoVoz("conectando");
     try {
+      // Sin await antes de esta llamada: el audio debe arrancar dentro del clic.
       voz.current = await iniciarVoz({
         alHablarUsuario: (f) => {
           // El usuario volvió a hablar: el turno anterior del asistente terminó.
@@ -217,11 +225,14 @@ export function Asistente() {
           if (e === "cerrada") {
             voz.current = null;
             cerrarTurnos();
+            setNiveles(null);
             setEstadoVoz("apagada");
           } else setEstadoVoz(e);
         },
         alError: (msg) => agregar({ tipo: "error", texto: msg }),
       });
+      const control = voz.current;
+      setNiveles(() => control.niveles);
     } catch (e) {
       voz.current = null;
       setEstadoVoz("apagada");
@@ -235,8 +246,68 @@ export function Asistente() {
 
   const vozActiva = estadoVoz !== "apagada";
 
+  // Para la pantalla de voz: lo último que dijo el usuario y la respuesta que le sigue.
+  const idxUsuario = mensajes.findLastIndex((m) => m.tipo === "usuario");
+  const ultimoUsuario = idxUsuario >= 0 ? (mensajes[idxUsuario] as MensajeTexto) : null;
+  const respuesta = mensajes.slice(idxUsuario + 1).findLast((m) => m.tipo === "asistente") as
+    | MensajeTexto
+    | undefined;
+  const propuestaPendiente = mensajes.findLast((m) => m.tipo === "propuesta" && m.estado === "pendiente") as
+    | Extract<Mensaje, { tipo: "propuesta" }>
+    | undefined;
+  const opcionesPendientes = mensajes.slice(idxUsuario + 1).findLast((m) => m.tipo === "opciones" && !m.usada) as
+    | Extract<Mensaje, { tipo: "opciones" }>
+    | undefined;
+  const ultimaEjecutada = mensajes.slice(idxUsuario + 1).findLast((m) => m.tipo === "ejecutada") as
+    | Extract<Mensaje, { tipo: "ejecutada" }>
+    | undefined;
+
   return (
     <>
+      {abierto && vozActiva && !vozMinimizada && (
+        <ModoVoz
+          estado={estadoVoz}
+          niveles={niveles}
+          dichoUsuario={ultimoUsuario?.texto ?? ""}
+          usuarioHablando={Boolean(ultimoUsuario?.enCurso)}
+          dichoAsistente={respuesta ? limpiarMarkdown(respuesta.texto) : ""}
+          onTerminar={() => voz.current?.detener()}
+          onVerChat={() => setVozMinimizada(true)}
+        >
+          {propuestaPendiente ? (
+            <TarjetaPropuesta
+              propuesta={propuestaPendiente.propuesta}
+              estado="pendiente"
+              ocupado={confirmando}
+              onConfirmar={() => confirmar(propuestaPendiente.propuesta)}
+              onCancelar={cancelar}
+            />
+          ) : opcionesPendientes ? (
+            <div className="flex flex-wrap justify-center gap-2">
+              {opcionesPendientes.opciones.map((o) => (
+                <button
+                  key={o.id}
+                  onClick={() => elegirOpcion(opcionesPendientes.id, o.texto)}
+                  className="rounded-full bg-white px-4 py-2 text-sm font-medium hover:bg-salvia"
+                >
+                  {o.texto}
+                </button>
+              ))}
+            </div>
+          ) : ultimaEjecutada ? (
+            <p
+              className={clsx(
+                "flex items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm",
+                ultimaEjecutada.ejecutada.ok ? "bg-salvia" : "bg-red-100 text-peligro",
+              )}
+            >
+              {ultimaEjecutada.ejecutada.ok ? <Check className="size-4" /> : <X className="size-4" />}
+              {ultimaEjecutada.ejecutada.mensaje}
+            </p>
+          ) : null}
+        </ModoVoz>
+      )}
+
       {/* Burbuja flotante (escritorio) */}
       <button
         onClick={() => setAbierto(true)}
@@ -274,6 +345,14 @@ export function Asistente() {
                         : "Escribe o toca el micrófono"}
                 </p>
               </div>
+              {vozActiva && vozMinimizada && (
+                <button
+                  onClick={() => setVozMinimizada(false)}
+                  className="flex items-center gap-1.5 rounded-full bg-oscuro px-3 py-1.5 text-xs text-white"
+                >
+                  <AudioLines className="size-3.5 text-miel" /> Modo voz
+                </button>
+              )}
               <button onClick={() => setAbierto(false)} aria-label="Cerrar asistente" className="grid size-9 place-items-center rounded-full hover:bg-black/5">
                 <X className="size-5" />
               </button>
@@ -424,6 +503,10 @@ export function Asistente() {
       )}
     </>
   );
+}
+
+function limpiarMarkdown(texto: string) {
+  return texto.replace(/\*\*/g, "").replace(/^\s*[*-]\s+/gm, "");
 }
 
 /** Muestra **negritas** del modelo sin interpretar ningún otro HTML/markdown. */

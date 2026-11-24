@@ -20,6 +20,8 @@ export type ControlVoz = {
   detener: () => void;
   /** Envía texto a la sesión (p. ej. "Confirmé con el botón"). */
   enviarTexto: (texto: string) => void;
+  /** Volumen actual (0..1) del micrófono y de la voz del asistente, para animar las ondas. */
+  niveles: () => { entrada: number; salida: number };
 };
 
 // Captura el micrófono en Float32 y lo pasa al hilo principal.
@@ -57,28 +59,42 @@ function base64APcmFloat32(b64: string) {
   return muestras;
 }
 
-/** Abre una sesión de voz en tiempo real con Gemini Live. */
+function nivelRms(analizador: AnalyserNode, datos: Float32Array<ArrayBuffer>) {
+  analizador.getFloatTimeDomainData(datos);
+  let suma = 0;
+  for (let i = 0; i < datos.length; i++) suma += datos[i] * datos[i];
+  return Math.min(1, Math.sqrt(suma / datos.length) * 4);
+}
+
+/**
+ * Abre una sesión de voz en tiempo real con Gemini Live.
+ * IMPORTANTE: llamarla directo desde el clic del usuario. Los AudioContext se crean antes de
+ * cualquier `await`; si no, Chrome los deja en pausa y no se envía ni se escucha nada.
+ */
 export async function iniciarVoz(cb: CallbacksVoz): Promise<ControlVoz> {
-  cb.alCambiarEstado("conectando");
-
-  if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error("Este navegador no permite usar el micrófono (en el celular hace falta HTTPS).");
-  }
-
-  const sesionServidor = await crearSesionVoz();
-  if (!sesionServidor.ok) throw new Error(sesionServidor.error);
-
-  const microfono = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-  });
-
-  // Entrada: se usa la frecuencia nativa del dispositivo y se la informa a Gemini (él re-muestrea).
+  // 1) Audio: crear y reanudar YA, mientras dura el gesto del usuario.
   const ctxEntrada = new AudioContext();
-  // Salida: Gemini responde en PCM 16 bits a 24 kHz.
   const ctxSalida = new AudioContext({ sampleRate: 24000 });
+  void ctxEntrada.resume();
+  void ctxSalida.resume();
+
+  const analizadorEntrada = ctxEntrada.createAnalyser();
+  analizadorEntrada.fftSize = 512;
+  const analizadorSalida = ctxSalida.createAnalyser();
+  analizadorSalida.fftSize = 512;
+  const salida = ctxSalida.createGain();
+  salida.connect(analizadorSalida);
+  analizadorSalida.connect(ctxSalida.destination);
+  const bufEntrada = new Float32Array(analizadorEntrada.fftSize);
+  const bufSalida = new Float32Array(analizadorSalida.fftSize);
+
+  let cerrada = false;
+  let microfono: MediaStream | null = null;
+  let sesion: Session | null = null;
+  let liberarCaptura = () => {};
+
   const fuentesSonando = new Set<AudioBufferSourceNode>();
   let proximoInicio = 0;
-  let cerrada = false;
 
   function detenerReproduccion() {
     fuentesSonando.forEach((f) => {
@@ -90,110 +106,12 @@ export async function iniciarVoz(cb: CallbacksVoz): Promise<ControlVoz> {
     proximoInicio = 0;
   }
 
-  function reproducir(b64: string) {
-    const muestras = base64APcmFloat32(b64);
-    const buffer = ctxSalida.createBuffer(1, muestras.length, 24000);
-    buffer.copyToChannel(muestras, 0);
-    const fuente = ctxSalida.createBufferSource();
-    fuente.buffer = buffer;
-    fuente.connect(ctxSalida.destination);
-    const inicio = Math.max(proximoInicio, ctxSalida.currentTime + 0.02);
-    fuente.start(inicio);
-    proximoInicio = inicio + buffer.duration;
-    fuentesSonando.add(fuente);
-    cb.alCambiarEstado("hablando");
-    fuente.onended = () => {
-      fuentesSonando.delete(fuente);
-      if (!fuentesSonando.size && !cerrada) cb.alCambiarEstado("escuchando");
-    };
-  }
-
-  const ai = new GoogleGenAI({ apiKey: sesionServidor.token, httpOptions: { apiVersion: sesionServidor.apiVersion } });
-
-  let sesion: Session | null = null;
-
-  async function atenderHerramientas(msg: LiveServerMessage) {
-    const llamadas = msg.toolCall?.functionCalls ?? [];
-    const respuestas = [];
-    for (const llamada of llamadas) {
-      let response: Record<string, unknown>;
-      try {
-        response = await cb.alLlamarHerramienta(llamada.name ?? "", llamada.args ?? {});
-      } catch {
-        response = { error: "Falló la herramienta" };
-      }
-      respuestas.push({ id: llamada.id, name: llamada.name, response });
-    }
-    if (respuestas.length && !cerrada) sesion?.sendToolResponse({ functionResponses: respuestas });
-  }
-
-  sesion = await ai.live.connect({
-    model: sesionServidor.modelo,
-    config: {
-      responseModalities: [Modality.AUDIO],
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
-    },
-    callbacks: {
-      onopen: () => cb.alCambiarEstado("escuchando"),
-      onmessage: (msg: LiveServerMessage) => {
-        const contenido = msg.serverContent;
-        if (contenido?.interrupted) detenerReproduccion();
-        if (contenido?.inputTranscription?.text) cb.alHablarUsuario(contenido.inputTranscription.text);
-        if (contenido?.outputTranscription?.text) cb.alHablarAsistente(contenido.outputTranscription.text);
-        for (const parte of contenido?.modelTurn?.parts ?? []) {
-          if (parte.inlineData?.data && parte.inlineData.mimeType?.startsWith("audio/")) reproducir(parte.inlineData.data);
-        }
-        if (contenido?.turnComplete) cb.alTerminarTurno();
-        if (msg.toolCall) void atenderHerramientas(msg);
-      },
-      onerror: (e: ErrorEvent) => {
-        console.error("[voz]", e);
-        cb.alError("Se cortó la conexión de voz.");
-      },
-      onclose: (e: CloseEvent) => {
-        if (!cerrada) {
-          if (e.reason) console.warn("[voz] cerrada:", e.code, e.reason);
-          limpiar();
-        }
-      },
-    },
-  });
-
-  // Micrófono → bloques de ~100 ms → Gemini
-  const urlWorklet = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-  await ctxEntrada.audioWorklet.addModule(urlWorklet);
-  URL.revokeObjectURL(urlWorklet);
-  const fuenteMic = ctxEntrada.createMediaStreamSource(microfono);
-  const captura = new AudioWorkletNode(ctxEntrada, "captura");
-  const tamBloque = Math.round(ctxEntrada.sampleRate / 10);
-  let acumulado = new Float32Array(0);
-  const mime = `audio/pcm;rate=${ctxEntrada.sampleRate}`;
-
-  captura.port.onmessage = (ev: MessageEvent<Float32Array>) => {
-    if (cerrada) return;
-    const nuevo = new Float32Array(acumulado.length + ev.data.length);
-    nuevo.set(acumulado);
-    nuevo.set(ev.data, acumulado.length);
-    acumulado = nuevo;
-    while (acumulado.length >= tamBloque) {
-      const bloque = acumulado.slice(0, tamBloque);
-      acumulado = acumulado.slice(tamBloque);
-      sesion?.sendRealtimeInput({ audio: { data: float32APcm16Base64(bloque), mimeType: mime } });
-    }
-  };
-  fuenteMic.connect(captura);
-
   function limpiar() {
     if (cerrada) return;
     cerrada = true;
     detenerReproduccion();
-    captura.port.onmessage = null;
-    try {
-      fuenteMic.disconnect();
-      captura.disconnect();
-    } catch {}
-    microfono.getTracks().forEach((t) => t.stop());
+    liberarCaptura();
+    microfono?.getTracks().forEach((t) => t.stop());
     void ctxEntrada.close();
     void ctxSalida.close();
     try {
@@ -202,10 +120,146 @@ export async function iniciarVoz(cb: CallbacksVoz): Promise<ControlVoz> {
     cb.alCambiarEstado("cerrada");
   }
 
+  try {
+    cb.alCambiarEstado("conectando");
+
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("Este navegador no permite usar el micrófono (en el celular hace falta HTTPS).");
+    }
+
+    // 2) Permiso de micrófono y token del servidor en paralelo.
+    const [mic, sesionServidor] = await Promise.all([
+      navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      }),
+      crearSesionVoz(),
+    ]);
+    microfono = mic;
+    if (!sesionServidor.ok) throw new Error(sesionServidor.error);
+    if (ctxEntrada.state !== "running") await ctxEntrada.resume();
+    if (ctxSalida.state !== "running") await ctxSalida.resume();
+
+    function reproducir(b64: string) {
+      const muestras = base64APcmFloat32(b64);
+      const buffer = ctxSalida.createBuffer(1, muestras.length, 24000);
+      buffer.copyToChannel(muestras, 0);
+      const fuente = ctxSalida.createBufferSource();
+      fuente.buffer = buffer;
+      fuente.connect(salida);
+      const inicio = Math.max(proximoInicio, ctxSalida.currentTime + 0.03);
+      fuente.start(inicio);
+      proximoInicio = inicio + buffer.duration;
+      fuentesSonando.add(fuente);
+      cb.alCambiarEstado("hablando");
+      fuente.onended = () => {
+        fuentesSonando.delete(fuente);
+        if (!fuentesSonando.size && !cerrada) cb.alCambiarEstado("escuchando");
+      };
+    }
+
+    async function atenderHerramientas(msg: LiveServerMessage) {
+      const llamadas = msg.toolCall?.functionCalls ?? [];
+      const respuestas = [];
+      for (const llamada of llamadas) {
+        let response: Record<string, unknown>;
+        try {
+          response = await cb.alLlamarHerramienta(llamada.name ?? "", llamada.args ?? {});
+        } catch (e) {
+          console.error("[voz] herramienta", llamada.name, e);
+          response = { error: "Falló la herramienta" };
+        }
+        respuestas.push({ id: llamada.id, name: llamada.name, response });
+      }
+      if (respuestas.length && !cerrada) sesion?.sendToolResponse({ functionResponses: respuestas });
+    }
+
+    // 3) Conexión con Gemini Live (la configuración real viene fijada en el token).
+    const ai = new GoogleGenAI({ apiKey: sesionServidor.token, httpOptions: { apiVersion: sesionServidor.apiVersion } });
+    sesion = await ai.live.connect({
+      model: sesionServidor.modelo,
+      config: {
+        responseModalities: [Modality.AUDIO],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+      },
+      callbacks: {
+        onmessage: (msg: LiveServerMessage) => {
+          const contenido = msg.serverContent;
+          if (contenido?.interrupted) detenerReproduccion();
+          if (contenido?.inputTranscription?.text) cb.alHablarUsuario(contenido.inputTranscription.text);
+          if (contenido?.outputTranscription?.text) cb.alHablarAsistente(contenido.outputTranscription.text);
+          for (const parte of contenido?.modelTurn?.parts ?? []) {
+            if (parte.inlineData?.data && parte.inlineData.mimeType?.startsWith("audio/")) reproducir(parte.inlineData.data);
+          }
+          if (contenido?.turnComplete) cb.alTerminarTurno();
+          if (msg.toolCall) void atenderHerramientas(msg);
+          if (msg.goAway) console.warn("[voz] el servidor cerrará la sesión pronto", msg.goAway);
+        },
+        onerror: (e: ErrorEvent) => {
+          console.error("[voz] error", e.message ?? e);
+          cb.alError("Se cortó la conexión de voz.");
+        },
+        onclose: (e: CloseEvent) => {
+          if (!cerrada) {
+            console.warn("[voz] cerrada por el servidor:", e.code, e.reason);
+            if (e.code !== 1000) cb.alError(`La sesión de voz se cerró${e.reason ? `: ${e.reason}` : ""}.`);
+            limpiar();
+          }
+        },
+      },
+    });
+
+    // 4) Micrófono → bloques de ~100 ms → Gemini
+    const urlWorklet = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
+    await ctxEntrada.audioWorklet.addModule(urlWorklet);
+    URL.revokeObjectURL(urlWorklet);
+    const fuenteMic = ctxEntrada.createMediaStreamSource(mic);
+    const captura = new AudioWorkletNode(ctxEntrada, "captura");
+    const tamBloque = Math.round(ctxEntrada.sampleRate / 10);
+    const mime = `audio/pcm;rate=${ctxEntrada.sampleRate}`;
+    let acumulado = new Float32Array(0);
+
+    captura.port.onmessage = (ev: MessageEvent<Float32Array>) => {
+      if (cerrada) return;
+      const nuevo = new Float32Array(acumulado.length + ev.data.length);
+      nuevo.set(acumulado);
+      nuevo.set(ev.data, acumulado.length);
+      acumulado = nuevo;
+      while (acumulado.length >= tamBloque) {
+        const bloque = acumulado.slice(0, tamBloque);
+        acumulado = acumulado.slice(tamBloque);
+        sesion?.sendRealtimeInput({ audio: { data: float32APcm16Base64(bloque), mimeType: mime } });
+      }
+    };
+    fuenteMic.connect(analizadorEntrada);
+    fuenteMic.connect(captura);
+    liberarCaptura = () => {
+      captura.port.onmessage = null;
+      try {
+        fuenteMic.disconnect();
+        captura.disconnect();
+      } catch {}
+    };
+
+    cb.alCambiarEstado("escuchando");
+    // Que el asistente salude: confirma al instante que todo funciona.
+    sesion.sendClientContent({
+      turns: [{ role: "user", parts: [{ text: "[El usuario activó el modo voz. Salúdalo y pregúntale qué necesita, en menos de 8 palabras.]" }] }],
+      turnComplete: true,
+    });
+  } catch (e) {
+    limpiar();
+    throw e;
+  }
+
   return {
     detener: limpiar,
     enviarTexto: (texto: string) => {
       if (!cerrada) sesion?.sendClientContent({ turns: [{ role: "user", parts: [{ text: texto }] }], turnComplete: true });
     },
+    niveles: () =>
+      cerrada
+        ? { entrada: 0, salida: 0 }
+        : { entrada: nivelRms(analizadorEntrada, bufEntrada), salida: nivelRms(analizadorSalida, bufSalida) },
   };
 }
