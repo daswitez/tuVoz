@@ -21,7 +21,14 @@ const esquemaProducto = z.object({
   precio_venta: z.number({ error: "Precio de venta inválido" }).min(0, "El precio no puede ser negativo"),
   precio_costo: z.number({ error: "Precio de costo inválido" }).min(0).nullable(),
   stock_minimo: z.number({ error: "Stock mínimo inválido" }).min(0),
+  codigo_qr: z.string().trim().max(500, "El código QR es demasiado largo").nullable(),
 });
+
+/** Traduce el error de QR repetido a algo entendible. */
+function mensajeError(e: { code?: string; message: string }) {
+  if (e.code === "23505" && e.message.includes("codigo_qr")) return "Ese código QR ya está asignado a otro producto";
+  return e.message;
+}
 
 function leerProducto(formData: FormData) {
   const texto = (k: string) => {
@@ -40,6 +47,7 @@ function leerProducto(formData: FormData) {
     precio_venta: numeroDeForm(formData.get("precio_venta")),
     precio_costo: numeroDeForm(formData.get("precio_costo")),
     stock_minimo: numeroDeForm(formData.get("stock_minimo")) ?? 0,
+    codigo_qr: texto("codigo_qr"),
   });
 }
 
@@ -74,7 +82,7 @@ export async function crearProducto(_: EstadoForm, formData: FormData): Promise<
     .insert({ ...datos.data, negocio_id: negocio.id, foto_path: foto.path, creado_por: userId })
     .select("id")
     .single();
-  if (error) return { error: error.message };
+  if (error) return { error: mensajeError(error) };
 
   if (stockInicial > 0 && sucursalId) {
     const { error: e } = await supabase.rpc("mover_stock", {
@@ -107,7 +115,7 @@ export async function actualizarProducto(id: string, _: EstadoForm, formData: Fo
   else if (quitarFoto) cambios.foto_path = null;
 
   const { error } = await supabase.from("productos").update(cambios).eq("id", id);
-  if (error) return { error: error.message };
+  if (error) return { error: mensajeError(error) };
 
   if ((foto.path || quitarFoto) && actual?.foto_path) {
     await supabase.storage.from("productos").remove([actual.foto_path]);

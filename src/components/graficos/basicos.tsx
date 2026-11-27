@@ -13,6 +13,7 @@ export function variacion(actual: number, previo: number) {
  */
 export function TarjetaKpi({
   etiqueta,
+  ayuda,
   valor,
   delta,
   comparadoCon,
@@ -21,6 +22,8 @@ export function TarjetaKpi({
   unidad,
 }: {
   etiqueta: string;
+  /** Explicación corta en palabras simples, debajo del título. */
+  ayuda?: string;
   valor: string;
   /** Moneda u otra unidad, se muestra chica al lado del valor. */
   unidad?: string;
@@ -30,16 +33,20 @@ export function TarjetaKpi({
   destacada?: boolean;
 }) {
   const Icono = delta == null || Math.abs(delta) < 0.5 ? Minus : delta > 0 ? ArrowUpRight : ArrowDownRight;
+  const igual = delta != null && Math.abs(delta) < 0.5;
   const texto =
-    delta === undefined
+    delta == null
       ? null
-      : delta === null
-        ? "sin datos previos"
-        : `${delta > 0 ? "+" : ""}${new Intl.NumberFormat("es", { maximumFractionDigits: 0 }).format(delta)}%`;
+      : igual
+        ? "igual"
+        : `${new Intl.NumberFormat("es", { maximumFractionDigits: 0 }).format(Math.abs(delta))}% ${delta > 0 ? "más" : "menos"}`;
+  const pie =
+    nota ?? (delta === null ? `sin datos de ${comparadoCon} para comparar` : delta === undefined ? null : `que ${comparadoCon}`);
 
   return (
     <div className={clsx("rounded-3xl p-5 ring-1 ring-black/5", destacada ? "bg-oscuro text-white" : "bg-white")}>
-      <p className={clsx("text-sm", destacada ? "text-white/70" : "text-suave")}>{etiqueta}</p>
+      <p className={clsx("text-sm font-medium", destacada ? "text-white/80" : "text-tinta")}>{etiqueta}</p>
+      {ayuda && <p className={clsx("text-xs", destacada ? "text-white/55" : "text-suave")}>{ayuda}</p>}
       <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 break-words">
         <span className="text-3xl font-semibold tracking-tight">{valor}</span>
         {unidad && <span className={clsx("text-sm font-medium", destacada ? "text-white/60" : "text-suave")}>{unidad}</span>}
@@ -62,7 +69,7 @@ export function TarjetaKpi({
             {texto}
           </span>
         )}
-        <span>{nota ?? `vs. ${comparadoCon}`}</span>
+        {pie && <span>{pie}</span>}
       </p>
     </div>
   );

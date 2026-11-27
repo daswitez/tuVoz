@@ -4,11 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { LayoutDashboard, Package, Tags, Receipt, Sparkles, Users, MapPin } from "lucide-react";
+import { House, Package, Tags, Receipt, Sparkles, Users, MapPin } from "lucide-react";
 import { EVENTO_ABRIR } from "./asistente/asistente";
 
 export const ENLACES = [
-  { href: "/", label: "Dashboard", icono: LayoutDashboard },
+  { href: "/", label: "Inicio", icono: House },
   { href: "/ventas", label: "Ventas", icono: Receipt },
   { href: "/productos", label: "Productos", icono: Package },
   { href: "/equipo", label: "Equipo", icono: Users },

@@ -53,6 +53,7 @@ export type Producto = {
   stock: number;
   stock_minimo: number;
   foto_path: string | null;
+  codigo_qr: string | null;
   activo: boolean;
   created_at: string;
 };

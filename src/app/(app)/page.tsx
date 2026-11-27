@@ -1,19 +1,21 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import clsx from "clsx";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, PackagePlus, ShoppingCart } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
 import { cantidad, cifra, dinero, fecha } from "@/lib/formato";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { GraficoColumnas, type PuntoColumna } from "@/components/graficos/columnas";
 import { BarraSegmentada, BarrasRanking, TarjetaKpi, variacion } from "@/components/graficos/basicos";
+import { BuscarPorQr } from "@/components/qr/buscar-por-qr";
 
+// "frase" completa la oración del resumen: "Hoy vendiste…", "En los últimos 7 días vendiste…"
 const PERIODOS = [
-  { id: "hoy", nombre: "Hoy", comparado: "ayer" },
-  { id: "7d", nombre: "7 días", comparado: "los 7 días anteriores" },
-  { id: "30d", nombre: "30 días", comparado: "los 30 días anteriores" },
-  { id: "mes", nombre: "Este mes", comparado: "el periodo anterior" },
-  { id: "90d", nombre: "90 días", comparado: "los 90 días anteriores" },
+  { id: "hoy", nombre: "Hoy", frase: "Hoy", comparado: "ayer" },
+  { id: "7d", nombre: "Últimos 7 días", frase: "En los últimos 7 días", comparado: "los 7 días anteriores" },
+  { id: "30d", nombre: "Últimos 30 días", frase: "En los últimos 30 días", comparado: "los 30 días anteriores" },
+  { id: "mes", nombre: "Este mes", frase: "En lo que va del mes", comparado: "la misma cantidad de días antes" },
+  { id: "90d", nombre: "Últimos 3 meses", frase: "En los últimos 3 meses", comparado: "los 3 meses anteriores" },
 ] as const;
 type IdPeriodo = (typeof PERIODOS)[number]["id"];
 
@@ -36,7 +38,7 @@ type Resumen = {
 export default function DashboardPage({ searchParams }: PageProps<"/">) {
   return (
     <>
-      <Encabezado titulo="Dashboard" subtitulo="Cómo le está yendo a tu negocio" />
+      <Encabezado titulo="Inicio" subtitulo="Un vistazo rápido a cómo va tu negocio" />
       <Suspense fallback={<Cargando filas={5} />}>
         <Contenido searchParams={searchParams} />
       </Suspense>
@@ -131,7 +133,9 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
   const ticket = a.ventas ? a.total / a.ventas : 0;
   const ticketPrevio = pr.ventas ? pr.total / pr.ventas : 0;
   const serie = armarSerie(r, periodo);
-  const tituloSerie = r.agrupar === "hora" ? "Ventas por hora" : r.agrupar === "semana" ? "Ventas por semana" : "Ventas por día";
+  const tituloSerie =
+    r.agrupar === "hora" ? "Cuánto vendiste cada hora" : r.agrupar === "semana" ? "Cuánto vendiste cada semana" : "Cuánto vendiste cada día";
+  const ahora = r.agrupar === "hora" ? "esta hora" : r.agrupar === "semana" ? "esta semana" : "hoy";
 
   const stockBajo = (productos.data ?? [])
     .map((x) => ({
@@ -140,8 +144,24 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
     }))
     .filter((x) => x.actual <= Number(x.stock_minimo));
 
+  const cambio = variacion(a.total, pr.total);
+  const veces = (n: number) => `${n} ${n === 1 ? "venta" : "ventas"}`;
+
   return (
     <div className="space-y-6">
+      {/* Accesos rápidos: lo que más se hace en el día */}
+      <div className="flex flex-wrap items-start gap-2">
+        <Link href="/ventas/nueva" className="inline-flex items-center gap-2 rounded-full bg-oscuro px-5 py-2.5 text-sm font-medium text-white">
+          <ShoppingCart className="size-4" /> Registrar una venta
+        </Link>
+        <BuscarPorQr texto="Buscar producto con QR" />
+        {esAdmin && (
+          <Link href="/productos/nuevo" className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-linea hover:bg-fondo">
+            <PackagePlus className="size-4" /> Agregar producto
+          </Link>
+        )}
+      </div>
+
       {/* Filtro de periodo: una sola fila, arriba de todo lo que afecta */}
       <div className="flex flex-wrap items-center gap-2">
         <nav aria-label="Periodo" className="flex flex-wrap gap-1 rounded-full bg-white p-1 ring-1 ring-black/5">
@@ -165,11 +185,38 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
         </span>
       </div>
 
+      {/* Resumen en una frase, para entenderlo sin leer números sueltos */}
+      <Tarjeta className="bg-miel/30">
+        <p className="text-base leading-relaxed">
+          {a.ventas ? (
+            <>
+              {infoPeriodo.frase} vendiste <b>{fmt(a.total)}</b> en <b>{veces(a.ventas)}</b>
+              {cambio == null ? (
+                ". "
+              ) : Math.abs(cambio) < 0.5 ? (
+                `, lo mismo que ${infoPeriodo.comparado}. `
+              ) : (
+                <>
+                  , <b>{Math.round(Math.abs(cambio))}% {cambio > 0 ? "más" : "menos"}</b> que {infoPeriodo.comparado}
+                  {cambio > 0 ? " 🎉" : ""}.{" "}
+                </>
+              )}
+            </>
+          ) : (
+            <>{infoPeriodo.frase} todavía no hay ventas. Cuando registres una, la verás aquí. </>
+          )}
+          {stockBajo.length > 0 && (
+            <>{stockBajo.length === 1 ? "Hay 1 producto" : `Hay ${stockBajo.length} productos`} por acabarse: revisa la lista de abajo.</>
+          )}
+        </p>
+      </Tarjeta>
+
       {/* Indicadores */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <TarjetaKpi
           destacada
-          etiqueta="Ventas"
+          etiqueta="Dinero que entró"
+          ayuda="Todo lo que vendiste"
           valor={cifra(a.total)}
           unidad={m}
           delta={variacion(a.total, pr.total)}
@@ -177,27 +224,30 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
         />
         {esAdmin ? (
           <TarjetaKpi
-            etiqueta="Ganancia"
+            etiqueta="Lo que ganaste"
+            ayuda="Lo vendido menos lo que te costaron esos productos"
             valor={cifra(a.ganancia)}
             unidad={m}
             delta={variacion(a.ganancia, pr.ganancia)}
             comparadoCon={infoPeriodo.comparado}
-            nota={a.ventas_con_costo < a.ventas ? "solo ventas con costo cargado" : undefined}
+            nota={a.ventas_con_costo < a.ventas ? "solo cuenta productos con precio de costo" : undefined}
           />
         ) : null}
         <TarjetaKpi
-          etiqueta="Cantidad de ventas"
+          etiqueta="Ventas hechas"
+          ayuda="Cuántas veces vendiste"
           valor={String(a.ventas)}
           delta={variacion(a.ventas, pr.ventas)}
           comparadoCon={infoPeriodo.comparado}
         />
         <TarjetaKpi
-          etiqueta="Ticket promedio"
+          etiqueta="Promedio por venta"
+          ayuda="Lo que gasta un cliente en cada compra"
           valor={cifra(ticket)}
           unidad={m}
           delta={a.ventas && pr.ventas ? variacion(ticket, ticketPrevio) : undefined}
           comparadoCon={infoPeriodo.comparado}
-          nota={a.ventas ? undefined : "sin ventas en el periodo"}
+          nota={a.ventas ? undefined : "todavía no hay ventas"}
         />
       </div>
 
@@ -209,12 +259,16 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
             Total <b className="font-semibold text-tinta">{fmt(a.total)}</b>
           </p>
         </div>
+        <p className="-mt-3 mb-4 text-xs text-suave">
+          Cada barra es lo que vendiste. La barra azul es {ahora}. Toca o pasa el mouse sobre una barra para ver el detalle.
+        </p>
         <GraficoColumnas datos={serie} moneda={m} titulo={tituloSerie} />
       </Tarjeta>
 
       <div className="grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <Tarjeta>
-          <h2 className="mb-4 font-semibold">Productos más vendidos</h2>
+          <h2 className="font-semibold">Lo que más se vende</h2>
+          <p className="mb-4 text-xs text-suave">Los productos que más dinero te dejaron</p>
           <BarrasRanking
             formatoValor={fmt}
             filas={r.productos.map((x) => ({
@@ -226,12 +280,14 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
         </Tarjeta>
 
         <Tarjeta>
-          <h2 className="mb-4 font-semibold">Ventas por categoría</h2>
+          <h2 className="font-semibold">Ventas por tipo de producto</h2>
+          <p className="mb-4 text-xs text-suave">Según la categoría de cada producto</p>
           <BarrasRanking formatoValor={fmt} filas={r.categorias.map((x) => ({ nombre: x.nombre, valor: Number(x.total) }))} />
         </Tarjeta>
 
         <Tarjeta>
-          <h2 className="mb-4 font-semibold">Ventas por vendedor</h2>
+          <h2 className="font-semibold">Quién vendió más</h2>
+          <p className="mb-4 text-xs text-suave">Lo que vendió cada persona del equipo</p>
           <BarrasRanking
             formatoValor={fmt}
             filas={r.vendedores.map((x) => ({
@@ -244,7 +300,8 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
 
         {!sucursal && sucursales.length > 1 ? (
           <Tarjeta>
-            <h2 className="mb-4 font-semibold">Ventas por sucursal</h2>
+            <h2 className="font-semibold">Ventas en cada sucursal</h2>
+            <p className="mb-4 text-xs text-suave">Lo que vendió cada local</p>
             <BarrasRanking
               formatoValor={fmt}
               filas={r.sucursales.map((x) => ({
@@ -256,13 +313,13 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
           </Tarjeta>
         ) : (
           <Tarjeta>
-            <h2 className="mb-1 font-semibold">Cómo se registran las ventas</h2>
-            <p className="mb-4 text-xs text-suave">Cantidad de ventas según desde dónde se cargaron</p>
+            <h2 className="font-semibold">Cómo se anotaron las ventas</h2>
+            <p className="mb-4 text-xs text-suave">Cuántas se anotaron a mano y cuántas con el asistente</p>
             <BarraSegmentada
               partes={[
-                { nombre: "Manual", valor: r.origen.manual },
-                { nombre: "Asistente (chat)", valor: r.origen.chat },
-                { nombre: "Asistente (voz)", valor: r.origen.voz },
+                { nombre: "A mano", valor: r.origen.manual },
+                { nombre: "Escribiendo al asistente", valor: r.origen.chat },
+                { nombre: "Hablando al asistente", valor: r.origen.voz },
               ]}
             />
           </Tarjeta>
@@ -272,7 +329,7 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
       <div className="grid gap-6 xl:grid-cols-[1fr_380px] [&>*]:min-w-0">
         <Tarjeta>
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="font-semibold">Ventas recientes</h2>
+            <h2 className="font-semibold">Últimas ventas</h2>
             <Link href="/ventas" className="text-sm text-suave hover:text-tinta">
               Ver todas
             </Link>
@@ -284,7 +341,12 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
                   <Link href={`/ventas/${v.id}`} className="flex items-center justify-between gap-3 py-3 hover:opacity-80">
                     <span className="min-w-0 truncate text-sm text-suave">
                       {fecha(v.fecha)} · {(v.creador as unknown as { nombre: string } | null)?.nombre ?? "—"}
-                      {v.origen !== "manual" && <span className="ml-1.5 rounded-full bg-fondo px-1.5 py-0.5 text-[11px]">{v.origen}</span>}
+                      {v.origen !== "manual" && (
+                        <span className="ml-1.5 rounded-full bg-fondo px-1.5 py-0.5 text-[11px]">{v.origen === "voz" ? "por voz" : "por chat"}</span>
+                      )}
+                      {v.estado === "anulada" && (
+                        <span className="ml-1.5 rounded-full bg-peligro/10 px-1.5 py-0.5 text-[11px] text-peligro">anulada</span>
+                      )}
                     </span>
                     <span className={clsx("shrink-0 tabular-nums", v.estado === "anulada" ? "text-suave line-through" : "font-medium")}>
                       +{fmt(Number(v.total))}
@@ -302,22 +364,23 @@ async function Contenido({ searchParams }: { searchParams: PageProps<"/">["searc
 
         <Tarjeta>
           <h2 className="mb-4 flex items-center gap-2 font-semibold">
-            <AlertTriangle className="size-4 text-miel-fuerte" aria-hidden /> Stock bajo
+            <AlertTriangle className="size-4 text-miel-fuerte" aria-hidden /> Se está acabando
             {stockBajo.length > 0 && <span className="rounded-full bg-fondo px-2 text-xs font-normal">{stockBajo.length}</span>}
           </h2>
+          <p className="-mt-3 mb-4 text-xs text-suave">Productos con poca cantidad: conviene reponerlos</p>
           {stockBajo.length ? (
             <ul className="space-y-2">
               {stockBajo.slice(0, 8).map((x) => (
                 <li key={x.id}>
                   <Link href={`/productos/${x.id}`} className="flex items-center justify-between gap-3 rounded-xl bg-panel px-3 py-2 text-sm hover:bg-fondo">
                     <span className="truncate">{x.nombre}</span>
-                    <span className="shrink-0 font-medium text-peligro">{cantidad(x.actual, x.unidad)}</span>
+                    <span className="shrink-0 font-medium text-peligro">quedan {cantidad(x.actual, x.unidad)}</span>
                   </Link>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-suave">Todo en orden 👌</p>
+            <p className="text-sm text-suave">Tienes suficiente de todo 👌</p>
           )}
         </Tarjeta>
       </div>

@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { Package, Plus, Search, Tags } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
 import { cantidad, dinero } from "@/lib/formato";
 import { urlFoto } from "@/lib/supabase/env";
 import { Cargando, Encabezado, Vacio } from "@/components/ui";
+import { BuscarPorQr } from "@/components/qr/buscar-por-qr";
 
 export const metadata: Metadata = { title: "Productos" };
 
@@ -16,7 +18,8 @@ export default function ProductosPage({ searchParams }: PageProps<"/productos">)
         titulo="Productos"
         subtitulo="Tu inventario"
         accion={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-start gap-2">
+            <BuscarPorQr />
             <Link href="/categorias" className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-linea">
               <Tags className="size-4" /> Categorías
             </Link>
@@ -47,7 +50,34 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const cat = typeof params.cat === "string" ? params.cat : "";
+  const qr = typeof params.qr === "string" ? params.qr.trim() : "";
   const { supabase, negocio, esAdmin, sucursal } = await obtenerContexto();
+
+  // Búsqueda por etiqueta QR: si un producto la tiene, se abre directo su ficha.
+  if (qr) {
+    const { data: encontrado } = await supabase
+      .from("productos")
+      .select("id")
+      .eq("negocio_id", negocio.id)
+      .eq("activo", true)
+      .eq("codigo_qr", qr)
+      .maybeSingle();
+    if (encontrado) redirect(`/productos/${encontrado.id}`);
+    return (
+      <Vacio
+        titulo="Ningún producto tiene este QR"
+        texto={`El código leído fue: ${qr.length > 80 ? qr.slice(0, 80) + "…" : qr}. Para asignarlo, entra a un producto, toca Editar y sube la foto del QR.`}
+        accion={
+          <div className="flex flex-wrap justify-center gap-2">
+            <BuscarPorQr texto="Escanear otro" />
+            <Link href="/productos" className="inline-flex items-center gap-2 rounded-full bg-oscuro px-4 py-2.5 text-sm text-white">
+              Ver todos los productos
+            </Link>
+          </div>
+        }
+      />
+    );
+  }
 
   let consulta = supabase
     .from("productos")

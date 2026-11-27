@@ -112,6 +112,13 @@ async function Detalle({ params }: { params: PageProps<"/productos/[id]">["param
               />
             </dl>
             {p.alias?.length > 0 && <p className="mt-4 text-xs text-suave">También se llama: {p.alias.join(", ")}</p>}
+            <p className="mt-2 text-xs text-suave">
+              {p.codigo_qr
+                ? "✓ Tiene etiqueta QR: se encuentra escaneándola desde Productos o Inicio."
+                : esAdmin
+                  ? "Sin etiqueta QR. Puedes asignarle una en Editar."
+                  : "Sin etiqueta QR."}
+            </p>
           </div>
         </Tarjeta>
 
