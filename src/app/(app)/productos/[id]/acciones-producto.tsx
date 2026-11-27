@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
-import { ArrowRightLeft, Trash2 } from "lucide-react";
+import { ArrowRightLeft, CircleCheck, Trash2 } from "lucide-react";
+import { BotonLeerQr } from "@/components/qr/leer-qr";
 import { Boton, Campo, MensajeError, Selector } from "@/components/ui";
 import { useFormAccion } from "@/components/use-form-accion";
-import { desactivarProducto, moverStock, transferirStock } from "../actions";
+import { asignarQr, desactivarProducto, moverStock, transferirStock } from "../actions";
 
 type SucursalOpcion = { id: string; nombre: string };
 
@@ -139,5 +140,55 @@ export function BotonDesactivar({ id, nombre }: { id: string; nombre: string }) 
     >
       <Trash2 className="size-4" /> Eliminar producto
     </Boton>
+  );
+}
+
+/** Etiqueta QR del producto: se carga solo con una foto de la etiqueta (sin escribir nada). */
+export function TarjetaQr({ id, tieneQr, puedeEditar }: { id: string; tieneQr: boolean; puedeEditar: boolean }) {
+  const [pendiente, iniciar] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+
+  function guardar(codigo: string | null) {
+    setError(null);
+    iniciar(async () => {
+      const r = await asignarQr(id, codigo);
+      if (r?.error) setError(r.error);
+    });
+  }
+
+  return (
+    <div className="space-y-3">
+      {tieneQr ? (
+        <p className="flex items-center gap-2 text-sm text-salvia-fuerte">
+          <CircleCheck className="size-4" /> Este producto ya tiene su etiqueta QR
+        </p>
+      ) : (
+        <p className="text-sm text-suave">
+          {puedeEditar
+            ? "¿Tiene una etiqueta QR pegada? Sácale una foto y así lo encontrarás con solo escanearla."
+            : "Este producto todavía no tiene etiqueta QR."}
+        </p>
+      )}
+      {puedeEditar && (
+        <div className="flex flex-wrap gap-2">
+          <BotonLeerQr
+            onCodigo={guardar}
+            texto={pendiente ? "Guardando..." : tieneQr ? "Cambiar etiqueta" : "Subir foto del QR"}
+            className={tieneQr ? "" : "bg-oscuro text-white ring-0 hover:bg-oscuro/90"}
+          />
+          {tieneQr && (
+            <button
+              type="button"
+              disabled={pendiente}
+              onClick={() => confirm("¿Quitar la etiqueta QR de este producto?") && guardar(null)}
+              className="px-3 py-2.5 text-sm text-suave hover:text-peligro"
+            >
+              Quitar
+            </button>
+          )}
+        </div>
+      )}
+      <MensajeError mensaje={error ?? undefined} />
+    </div>
   );
 }

@@ -201,3 +201,15 @@ export async function transferirStock(id: string, _: EstadoForm, formData: FormD
   revalidatePath("/productos");
   return { ok: true };
 }
+
+/** Asigna (o quita, con null) la etiqueta QR leída de una foto, sin pasar por el formulario completo. */
+export async function asignarQr(id: string, codigo: string | null): Promise<EstadoForm> {
+  const valor = codigo?.trim() || null;
+  if (valor && valor.length > 500) return { error: "Ese QR tiene demasiado texto" };
+  const { supabase, esAdmin } = await obtenerContexto();
+  if (!esAdmin) return { error: SIN_PERMISO };
+  const { error } = await supabase.from("productos").update({ codigo_qr: valor }).eq("id", id);
+  if (error) return { error: mensajeError(error) };
+  revalidatePath(`/productos/${id}`);
+  return { ok: true };
+}

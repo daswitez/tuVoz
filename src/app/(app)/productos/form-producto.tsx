@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { useFormAccion } from "@/components/use-form-accion";
-import { ImagePlus, X } from "lucide-react";
+import { CircleCheck, ImagePlus, X } from "lucide-react";
 import { BotonLeerQr } from "@/components/qr/leer-qr";
 import { Boton, Campo, MensajeError, Selector } from "@/components/ui";
 import { UNIDADES, type Categoria, type EstadoForm, type Producto } from "@/lib/tipos";
@@ -158,20 +158,23 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
         </div>
 
         <div>
-          <span className="mb-1.5 block text-sm font-medium">Código QR (opcional)</span>
-          <div className="flex flex-wrap items-start gap-2">
-            <input
-              name="codigo_qr"
-              value={codigoQr}
-              onChange={(e) => setCodigoQr(e.target.value)}
-              placeholder="Escanea la etiqueta o escribe su código"
-              className="min-w-0 flex-1 rounded-xl border border-linea bg-white px-3.5 py-2.5 text-sm outline-none focus:border-oscuro"
-            />
-            <BotonLeerQr onCodigo={setCodigoQr} texto={codigoQr ? "Cambiar QR" : "Subir foto del QR"} className="rounded-xl" />
+          <span className="mb-1.5 block text-sm font-medium">Etiqueta QR (opcional)</span>
+          <input type="hidden" name="codigo_qr" value={codigoQr} />
+          <div className="flex flex-wrap items-center gap-2">
+            {codigoQr && (
+              <span className="flex items-center gap-1.5 text-sm text-salvia-fuerte">
+                <CircleCheck className="size-4" /> Etiqueta cargada
+              </span>
+            )}
+            <BotonLeerQr onCodigo={setCodigoQr} texto={codigoQr ? "Cambiar etiqueta" : "Subir foto del QR"} />
+            {codigoQr && (
+              <button type="button" onClick={() => setCodigoQr("")} className="px-2 text-sm text-suave hover:text-peligro">
+                Quitar
+              </button>
+            )}
           </div>
           <p className="mt-1 text-xs text-suave">
-            Si ya tienes etiquetas QR pegadas en tus productos, sube una foto de la etiqueta. Luego podrás encontrar el
-            producto con solo escanearla.
+            ¿El producto tiene una etiqueta QR pegada? Sácale una foto y así lo encontrarás con solo escanearla.
           </p>
         </div>
 

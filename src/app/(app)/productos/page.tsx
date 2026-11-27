@@ -66,7 +66,7 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["
     return (
       <Vacio
         titulo="Ningún producto tiene este QR"
-        texto={`El código leído fue: ${qr.length > 80 ? qr.slice(0, 80) + "…" : qr}. Para asignarlo, entra a un producto, toca Editar y sube la foto del QR.`}
+        texto="Esta etiqueta todavía no está en ningún producto. Para agregarla, entra al producto y toca «Subir foto del QR»."
         accion={
           <div className="flex flex-wrap justify-center gap-2">
             <BuscarPorQr texto="Escanear otro" />
