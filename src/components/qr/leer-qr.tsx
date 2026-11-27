@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import clsx from "clsx";
 import { Loader2, QrCode } from "lucide-react";
+import { ElegirImagen } from "@/components/elegir-imagen";
 
 /** Lee el texto de un QR dentro de una foto o imagen. Devuelve null si no encuentra ninguno. */
 export async function leerQrDeImagen(archivo: File): Promise<string | null> {
@@ -25,8 +26,8 @@ export async function leerQrDeImagen(archivo: File): Promise<string | null> {
 }
 
 /**
- * Botón que abre la cámara (en celular) o el selector de archivos (en compu),
- * lee el QR de la foto y entrega su contenido.
+ * Botón para leer una etiqueta QR: deja elegir entre sacar la foto o tomarla de la galería,
+ * y entrega el contenido del QR.
  */
 export function BotonLeerQr({
   onCodigo,
@@ -37,14 +38,10 @@ export function BotonLeerQr({
   texto?: string;
   className?: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const [leyendo, setLeyendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function alElegir(e: React.ChangeEvent<HTMLInputElement>) {
-    const archivo = e.target.files?.[0];
-    e.target.value = "";
-    if (!archivo) return;
+  async function alElegir(archivo: File) {
     setLeyendo(true);
     setError(null);
     try {
@@ -60,9 +57,8 @@ export function BotonLeerQr({
 
   return (
     <span className="inline-flex flex-col">
-      <button
-        type="button"
-        onClick={() => input.current?.click()}
+      <ElegirImagen
+        onArchivo={alElegir}
         disabled={leyendo}
         className={clsx(
           "inline-flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-linea hover:bg-fondo disabled:opacity-60",
@@ -71,8 +67,7 @@ export function BotonLeerQr({
       >
         {leyendo ? <Loader2 className="size-4 animate-spin" /> : <QrCode className="size-4" />}
         {leyendo ? "Leyendo..." : texto}
-      </button>
-      <input ref={input} type="file" accept="image/*" onChange={alElegir} className="hidden" />
+      </ElegirImagen>
       {error && (
         <span role="alert" className="mt-1 max-w-64 text-xs text-peligro">
           {error}

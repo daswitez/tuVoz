@@ -6,6 +6,8 @@ import { Minus, Package, Plus, Search, Trash2 } from "lucide-react";
 import { Boton, MensajeError } from "@/components/ui";
 import { cantidad as fmtCantidad, dinero } from "@/lib/formato";
 import { registrarVenta } from "../actions";
+import { PanelQr } from "@/components/qr/panel-qr";
+import type { QrProducto } from "@/lib/asistente/tipos";
 
 export type ProductoVenta = {
   id: string;
@@ -15,6 +17,8 @@ export type ProductoVenta = {
   precio: number;
   stock: number;
   foto: string | null;
+  /** Contenido de la etiqueta QR del producto, si tiene. */
+  qr: string | null;
 };
 
 type Linea = { producto: ProductoVenta; cantidad: string; precio: string };
@@ -39,6 +43,8 @@ export function NuevaVenta({
   const [error, setError] = useState<string>();
   const [exito, setExito] = useState<{ id: string; total: number }>();
   const [pendiente, iniciar] = useTransition();
+  // QR de los productos de esta venta: se ve hasta que lo cierren o empiece otra venta.
+  const [qrs, setQrs] = useState<QrProducto[]>([]);
 
   const resultados = useMemo(() => {
     const q = normalizar(busqueda);
@@ -55,6 +61,9 @@ export function NuevaVenta({
   const total = lineas.reduce((s, l) => s + (aNumero(l.cantidad) || 0) * (aNumero(l.precio) || 0), 0);
 
   function agregar(p: ProductoVenta) {
+    // Si la venta anterior ya terminó, este producto empieza una nueva: se limpian sus QR.
+    const base = exito ? [] : qrs;
+    setQrs(p.qr && !base.some((q) => q.producto_id === p.id) ? [...base, { producto_id: p.id, nombre: p.nombre, codigo: p.qr }] : base);
     setExito(undefined);
     setError(undefined);
     setLineas((ls) => {
@@ -163,6 +172,8 @@ export function NuevaVenta({
       <div className="h-fit rounded-3xl bg-white p-5 ring-1 ring-black/5 xl:sticky xl:top-4">
         <h2 className="mb-4 font-semibold">Detalle de la venta</h2>
 
+        {qrs.length > 0 && <PanelQr qrs={qrs} onCerrar={() => setQrs([])} className="mb-4" />}
+
         {exito && (
           <div className="mb-4 rounded-2xl bg-salvia p-4 text-sm">
             ✓ Venta registrada por <b>{dinero(exito.total, moneda)}</b>.{" "}
@@ -182,7 +193,10 @@ export function NuevaVenta({
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-sm font-medium">{l.producto.nombre}</p>
                     <button
-                      onClick={() => setLineas((ls) => ls.filter((x) => x.producto.id !== l.producto.id))}
+                      onClick={() => {
+                        setLineas((ls) => ls.filter((x) => x.producto.id !== l.producto.id));
+                        setQrs((qs) => qs.filter((q) => q.producto_id !== l.producto.id));
+                      }}
                       aria-label="Quitar"
                       className="text-suave hover:text-peligro"
                     >

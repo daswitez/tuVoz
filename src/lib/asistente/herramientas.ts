@@ -2,7 +2,8 @@ import "server-only";
 import { Type, type FunctionDeclaration } from "@google/genai";
 import { obtenerContexto } from "@/lib/contexto";
 import { cantidad as fmtCantidad, dinero } from "@/lib/formato";
-import type { Ejecutada, Origen, Propuesta, ResultadoHerramienta } from "./tipos";
+import { UNIDADES } from "@/lib/tipos";
+import type { Ejecutada, Origen, Propuesta, QrProducto, ResultadoHerramienta } from "./tipos";
 
 type Ctx = Awaited<ReturnType<typeof obtenerContexto>>;
 
@@ -105,6 +106,26 @@ export const DECLARACIONES: FunctionDeclaration[] = [
     },
   },
   {
+    name: "proponer_producto",
+    description:
+      "Prepara la creación de un producto NUEVO en el catálogo para que el usuario la confirme. NO lo crea todavía. Antes usa buscar_productos para verificar que no exista ya. Solo nombre y precio de venta son obligatorios.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        nombre: { type: Type.STRING, description: "Nombre del producto, ej: 'Tela oveja tomé 50 m'" },
+        precio_venta: { type: Type.NUMBER, description: "Precio al que se vende, por unidad" },
+        unidad: { type: Type.STRING, enum: [...UNIDADES], description: "Cómo se vende. Por defecto 'unidad'" },
+        precio_costo: { type: Type.NUMBER, description: "Cuánto le cuesta al comerciante (opcional)" },
+        categoria: { type: Type.STRING, description: "Nombre de una categoría existente (opcional)" },
+        stock_inicial: { type: Type.NUMBER, description: "Cantidad que tiene ahora (opcional)" },
+        stock_minimo: { type: Type.NUMBER, description: "Avisar cuando el stock baje de esta cantidad (opcional)" },
+        otros_nombres: { type: Type.ARRAY, items: { type: Type.STRING }, description: "Otras formas de llamarlo (opcional)" },
+        sucursal_id: { type: Type.STRING, description: "Dónde está el stock inicial, si no es la sucursal activa" },
+      },
+      required: ["nombre", "precio_venta"],
+    },
+  },
+  {
     name: "proponer_anulacion",
     description: "Prepara la anulación de una venta (devuelve el stock) para que el usuario la confirme. Usa ultimas_ventas para obtener el venta_id.",
     parameters: {
@@ -128,8 +149,8 @@ export const DECLARACIONES: FunctionDeclaration[] = [
 export function instrucciones(ctx: Ctx, origen: Origen) {
   const hoy = new Intl.DateTimeFormat("es", { dateStyle: "full", timeStyle: "short" }).format(new Date());
   const permisos = ctx.esAdmin
-    ? "Puede vender, registrar mercadería, hacer traspasos, anular cualquier venta y ver costos/ganancias."
-    : "Es EMPLEADO: puede vender, registrar mercadería que llega y anular solo sus propias ventas de los últimos 30 minutos. NO puede hacer traspasos ni ver costos o ganancias.";
+    ? "Puede vender, crear productos, registrar mercadería, hacer traspasos, anular cualquier venta y ver costos/ganancias."
+    : "Es EMPLEADO: puede vender, registrar mercadería que llega y anular solo sus propias ventas de los últimos 30 minutos. NO puede crear productos, hacer traspasos ni ver costos o ganancias.";
   return `Eres el asistente de "${ctx.negocio.nombre}", un comercio. Hablas español neutro latinoamericano, cálido y MUY breve${origen === "voz" ? " (te escuchan por voz: frases cortas, sin listas largas, sin símbolos, sin emojis)" : ""}.
 Fecha y hora: ${hoy}. Moneda: ${ctx.negocio.moneda}.
 Usuario: ${ctx.nombre}. ${permisos}
@@ -142,6 +163,8 @@ Cómo trabajas:
 - "Registra 2 ventas de X" significa vender 2 unidades de X (cantidad 2) en una sola venta. Si la unidad del producto es metro/kg y la cantidad es ambigua, pregunta.
 - Si falta un dato imprescindible (cantidad, sucursal de destino), pregúntalo en una sola frase.
 - Para registrar algo usa las herramientas proponer_*: eso muestra una tarjeta. Luego resume en una frase y pregunta "¿Confirmo?". Solo cuando el usuario diga que sí, llama a confirmar_accion. Si dice que no o cambia algo, llama a cancelar_accion y vuelve a proponer.
+- Para crear un producto nuevo (solo dueño o administrador): busca primero que no exista; pide nombre y precio de venta si faltan (lo demás es opcional, no insistas). Usa proponer_producto. Cuando se cree, avísale en una frase qué le falta completar (lo dice el campo "falta" del resultado, ej: la foto y la etiqueta QR) y que puede hacerlo desde la ficha del producto con el celular.
+- Si al proponer una venta el resultado dice que hay QR en pantalla, menciónalo en pocas palabras (ej: "te dejo el QR en pantalla").
 - Si una herramienta devuelve un error, explícalo en palabras simples y sugiere qué hacer.
 - Para preguntas o sugerencias sobre el negocio usa consultar_ventas, ultimas_ventas y productos_stock_bajo; responde con los números y una sugerencia concreta si viene al caso.
 - No hables de temas ajenos al negocio.`;
@@ -169,6 +192,22 @@ async function cargarProducto(ctx: Ctx, id?: string) {
     .eq("activo", true)
     .maybeSingle();
   return data;
+}
+
+/** QR guardados de los productos de una venta (si la columna aún no existe, simplemente no hay QR). */
+async function qrDeProductos(ctx: Ctx, items: { producto_id: string; nombre: string }[]): Promise<QrProducto[]> {
+  const { data, error: e } = await ctx.supabase
+    .from("productos")
+    .select("id, codigo_qr")
+    .in(
+      "id",
+      items.map((i) => i.producto_id),
+    );
+  if (e) return [];
+  return items.flatMap((i) => {
+    const codigo = data?.find((d) => d.id === i.producto_id)?.codigo_qr as string | null | undefined;
+    return codigo ? [{ producto_id: i.producto_id, nombre: i.nombre, codigo }] : [];
+  });
 }
 
 async function stockEn(ctx: Ctx, productoId: string, sucursalId: string) {
@@ -211,6 +250,8 @@ export async function ejecutarHerramienta(
   origen: Origen,
 ): Promise<ResultadoHerramienta> {
   const r = await ejecutarHerramientaInterna(nombre, args, pendiente, origen);
+  // El QR de la venta queda a la vista al confirmarla; cancelar o pedir cualquier otra cosa lo oculta.
+  if (r.qr === undefined && nombre !== "confirmar_accion") r.qr = null;
   if (r.respuesta.error) console.warn(`[asistente] ${nombre}(${JSON.stringify(args)}) →`, r.respuesta.error);
   return r;
 }
@@ -411,6 +452,7 @@ async function ejecutarHerramientaInterna(
           subtotal: Math.round(cant * precio * 100) / 100,
         });
       }
+      const qr = await qrDeProductos(ctx, items);
       const propuesta: Propuesta = {
         tipo: "venta",
         sucursal: { id: sucursal.id, nombre: sucursal.nombre },
@@ -422,8 +464,10 @@ async function ejecutarHerramientaInterna(
         respuesta: {
           estado: "propuesta mostrada al usuario, esperando confirmación",
           resumen: `${items.map((i) => `${fmtCantidad(i.cantidad, i.unidad)} de ${i.nombre}`).join(", ")} por ${dinero(propuesta.total, m)} en ${sucursal.nombre}`,
+          qr_en_pantalla: qr.length ? qr.map((q) => q.nombre) : undefined,
         },
         pendiente: propuesta,
+        qr: qr.length ? qr : null,
       };
     }
 
@@ -481,6 +525,72 @@ async function ejecutarHerramientaInterna(
       };
     }
 
+    case "proponer_producto": {
+      if (!ctx.esAdmin) return error("Solo el dueño o un administrador puede crear productos");
+      const nombreP = str(args.nombre);
+      if (!nombreP) return error("Falta el nombre del producto");
+      if (nombreP.length > 120) return error("El nombre es demasiado largo");
+      const precio = num(args.precio_venta);
+      if (!(precio >= 0)) return error("Falta el precio de venta (o no es válido)");
+      const costo = args.precio_costo == null ? null : num(args.precio_costo);
+      if (costo != null && !(costo >= 0)) return error("El precio de costo no es válido");
+      const stockIni = args.stock_inicial == null ? 0 : num(args.stock_inicial);
+      if (!(stockIni >= 0)) return error("El stock inicial no es válido");
+      const stockMin = args.stock_minimo == null ? 0 : num(args.stock_minimo);
+      if (!(stockMin >= 0)) return error("El stock mínimo no es válido");
+      const unidad = str(args.unidad) ?? "unidad";
+
+      const { data: existente } = await ctx.supabase
+        .from("productos")
+        .select("id")
+        .eq("negocio_id", ctx.negocio.id)
+        .eq("activo", true)
+        .ilike("nombre", nombreP.replace(/[%_]/g, ""))
+        .limit(1)
+        .maybeSingle();
+      if (existente) return error(`Ya existe un producto llamado "${nombreP}". Si llegó más, usa proponer_entrada.`);
+
+      let categoria: { id: string; nombre: string } | null = null;
+      const pedida = str(args.categoria);
+      if (pedida) {
+        const { data: cats } = await ctx.supabase.from("categorias").select("id, nombre").eq("negocio_id", ctx.negocio.id);
+        const norm = (t: string) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+        categoria = (cats ?? []).find((c) => norm(c.nombre) === norm(pedida)) ?? null;
+        if (!categoria) {
+          return error(
+            `No existe la categoría "${pedida}". Categorías: ${(cats ?? []).map((c) => c.nombre).join(", ") || "ninguna"}. Puedes crearlo sin categoría.`,
+          );
+        }
+      }
+      const sucursal = stockIni > 0 ? resolverSucursal(ctx, str(args.sucursal_id)) : null;
+      if (stockIni > 0 && !sucursal) {
+        return error(`¿En qué sucursal está ese stock? ${ctx.sucursales.map((s) => `${s.nombre} (${s.id})`).join(", ")}`);
+      }
+      const alias = Array.isArray(args.otros_nombres)
+        ? (args.otros_nombres as unknown[]).map(str).filter((a): a is string => Boolean(a)).slice(0, 10)
+        : [];
+
+      const propuesta: Propuesta = {
+        tipo: "producto",
+        nombre: nombreP,
+        unidad,
+        precio_venta: precio,
+        precio_costo: costo,
+        categoria,
+        stock_inicial: stockIni,
+        stock_minimo: stockMin,
+        alias,
+        sucursal: sucursal ? { id: sucursal.id, nombre: sucursal.nombre } : null,
+      };
+      return {
+        respuesta: {
+          estado: "propuesta mostrada al usuario, esperando confirmación",
+          resumen: `Crear "${nombreP}" a ${dinero(precio, m)} por ${unidad}${stockIni > 0 ? `, con ${fmtCantidad(stockIni, unidad)} en ${sucursal!.nombre}` : ""}`,
+        },
+        pendiente: propuesta,
+      };
+    }
+
     case "proponer_anulacion": {
       const id = str(args.venta_id);
       const { data: v } = id
@@ -509,7 +619,11 @@ async function ejecutarHerramientaInterna(
     case "confirmar_accion": {
       if (!pendiente) return error("No hay ninguna acción pendiente de confirmar");
       const r = await ejecutarPropuesta(pendiente, origen);
-      return { respuesta: r.ok ? { ok: true, resultado: r.mensaje } : { error: r.mensaje }, pendiente: r.ok ? null : undefined, ejecutada: r };
+      return {
+        respuesta: r.ok ? { ok: true, resultado: r.mensaje, falta: r.aviso } : { error: r.mensaje },
+        pendiente: r.ok ? null : undefined,
+        ejecutada: r,
+      };
     }
 
     case "cancelar_accion":
@@ -564,6 +678,49 @@ export async function ejecutarPropuesta(p: Propuesta, origen: Origen): Promise<E
         ok: true,
         mensaje: `Stock sumado: ${fmtCantidad(p.cantidad, p.producto.unidad)} de ${p.producto.nombre} en ${p.sucursal.nombre}`,
         enlace: `/productos/${p.producto.id}`,
+      };
+    }
+    case "producto": {
+      if (!ctx.esAdmin) return { ok: false, mensaje: "Solo el dueño o un administrador puede crear productos" };
+      const { data, error } = await ctx.supabase
+        .from("productos")
+        .insert({
+          negocio_id: ctx.negocio.id,
+          nombre: p.nombre,
+          unidad: p.unidad,
+          precio_venta: p.precio_venta,
+          precio_costo: p.precio_costo,
+          categoria_id: p.categoria?.id ?? null,
+          stock_minimo: p.stock_minimo,
+          alias: p.alias,
+          creado_por: ctx.userId,
+        })
+        .select("id")
+        .single();
+      if (error) return { ok: false, mensaje: error.message };
+
+      let extra = "";
+      if (p.stock_inicial > 0 && p.sucursal) {
+        const { error: e } = await ctx.supabase.rpc("mover_stock", {
+          p_producto_id: data.id,
+          p_sucursal_id: p.sucursal.id,
+          p_cantidad: p.stock_inicial,
+          p_tipo: "inicial",
+        });
+        if (e) extra = " (no se pudo cargar el stock inicial: hazlo desde la ficha)";
+      }
+
+      const falta = ["la foto", "la etiqueta QR"];
+      if (p.precio_costo == null) falta.push("el precio de costo");
+      if (!p.categoria) falta.push("la categoría");
+      if (p.stock_inicial <= 0) falta.push("el stock");
+      const lista = falta.length > 1 ? `${falta.slice(0, -1).join(", ")} y ${falta[falta.length - 1]}` : falta[0];
+      return {
+        ok: true,
+        mensaje: `Producto creado: ${p.nombre}${extra}`,
+        aviso: `Falta ${lista}. Puedes agregarlos desde la ficha del producto.`,
+        enlace: `/productos/${data.id}`,
+        textoEnlace: "Completar",
       };
     }
     case "anulacion": {

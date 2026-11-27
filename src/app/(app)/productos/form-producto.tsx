@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useFormAccion } from "@/components/use-form-accion";
 import { CircleCheck, ImagePlus, X } from "lucide-react";
 import { BotonLeerQr } from "@/components/qr/leer-qr";
+import { ElegirImagen } from "@/components/elegir-imagen";
 import { Boton, Campo, MensajeError, Selector } from "@/components/ui";
 import { UNIDADES, type Categoria, type EstadoForm, type Producto } from "@/lib/tipos";
 
@@ -39,18 +40,16 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
   const editando = Boolean(producto);
   const unidades = producto && !UNIDADES.includes(producto.unidad as never) ? [producto.unidad, ...UNIDADES] : UNIDADES;
 
-  async function alElegirFoto(e: React.ChangeEvent<HTMLInputElement>) {
-    const archivo = e.target.files?.[0];
-    if (!archivo) return;
+  /** La foto (de cámara o galería) se reduce y se pone en el input oculto que viaja con el formulario. */
+  async function alElegirFoto(archivo: File) {
+    let final = archivo;
     try {
-      const reducida = await reducirImagen(archivo);
-      const dt = new DataTransfer();
-      dt.items.add(reducida);
-      e.target.files = dt.files;
-      setVista(URL.createObjectURL(reducida));
-    } catch {
-      setVista(URL.createObjectURL(archivo));
-    }
+      final = await reducirImagen(archivo);
+    } catch {}
+    const dt = new DataTransfer();
+    dt.items.add(final);
+    if (inputFoto.current) inputFoto.current.files = dt.files;
+    setVista(URL.createObjectURL(final));
     setQuitar(false);
   }
 
@@ -65,7 +64,7 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
       {/* Foto */}
       <div>
         <span className="mb-1.5 block text-sm font-medium">Foto (opcional)</span>
-        <div className="relative aspect-square overflow-hidden rounded-2xl border-2 border-dashed border-linea bg-white">
+        <div className={`relative aspect-square rounded-2xl border-2 border-dashed border-linea bg-white ${vista ? "overflow-hidden" : ""}`}>
           {vista ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -80,17 +79,19 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
               </button>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => inputFoto.current?.click()}
-              className="flex size-full flex-col items-center justify-center gap-2 text-sm text-suave hover:bg-panel"
-            >
-              <ImagePlus className="size-8" />
-              Agregar foto
-            </button>
+            <div className="grid size-full place-items-center">
+              <ElegirImagen
+                onArchivo={alElegirFoto}
+                alinear="centro"
+                className="flex flex-col items-center justify-center gap-2 rounded-xl p-4 text-sm text-suave hover:bg-panel"
+              >
+                <ImagePlus className="size-8" />
+                Agregar foto
+              </ElegirImagen>
+            </div>
           )}
         </div>
-        <input ref={inputFoto} type="file" name="foto" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={alElegirFoto} className="hidden" />
+        <input ref={inputFoto} type="file" name="foto" accept="image/jpeg,image/png,image/webp" className="hidden" />
         {quitar && <input type="hidden" name="quitar_foto" value="on" />}
       </div>
 

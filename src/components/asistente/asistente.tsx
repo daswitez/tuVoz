@@ -5,9 +5,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import clsx from "clsx";
 import type { Content } from "@google/genai";
-import { ArrowRightLeft, AudioLines, Check, Loader2, Mic, MicOff, PackagePlus, Receipt, Send, Sparkles, Undo2, X } from "lucide-react";
+import { ArrowRightLeft, AudioLines, Check, Loader2, Mic, MicOff, Package, PackagePlus, Receipt, Send, Sparkles, Undo2, X } from "lucide-react";
 import { confirmarPropuesta, conversar, usarHerramienta, type Evento } from "@/lib/asistente/acciones";
-import type { Ejecutada, Origen, Propuesta } from "@/lib/asistente/tipos";
+import type { Ejecutada, Origen, Propuesta, QrProducto } from "@/lib/asistente/tipos";
+import { PanelQr } from "@/components/qr/panel-qr";
 import { cantidad as fmtCantidad } from "@/lib/formato";
 import { iniciarVoz, type ControlVoz } from "./voz";
 import { ModoVoz } from "./modo-voz";
@@ -33,6 +34,7 @@ const SUGERENCIAS = [
   "Registra una venta de 2 …",
   "¿Qué productos tienen poco stock?",
   "Llegaron 10 de …",
+  "Crea un producto …",
 ];
 
 let siguienteId = 1;
@@ -52,6 +54,8 @@ export function Asistente() {
   const [estadoVoz, setEstadoVoz] = useState<EstadoVoz>("apagada");
   const [vozMinimizada, setVozMinimizada] = useState(false);
   const [niveles, setNiveles] = useState<ControlVoz["niveles"] | null>(null);
+  // QR de los productos de la venta: queda visible hasta que lo cierren o pidan otra cosa.
+  const [qrVisible, setQrVisible] = useState<QrProducto[]>([]);
 
   const historial = useRef<Content[]>([]);
   const pendiente = useRef<Propuesta | null>(null);
@@ -92,6 +96,7 @@ export function Asistente() {
         if (e.tipo === "texto") agregar({ tipo: "asistente", texto: e.texto });
         else if (e.tipo === "error") agregar({ tipo: "error", texto: e.texto });
         else if (e.tipo === "opciones") agregar({ tipo: "opciones", opciones: e.opciones });
+        else if (e.tipo === "qr") setQrVisible(e.qr ?? []);
         else if (e.tipo === "propuesta") {
           setMensajes((ms) => [
             ...ms.map((m) => (m.tipo === "propuesta" && m.estado === "pendiente" ? { ...m, estado: "cancelada" as const } : m)),
@@ -152,7 +157,7 @@ export function Asistente() {
         router.refresh();
       }
       agregar({ tipo: "ejecutada", ejecutada: r });
-      const nota = `[Confirmé con el botón] ${r.ok ? "Resultado" : "Error"}: ${r.mensaje}`;
+      const nota = `[Confirmé con el botón] ${r.ok ? "Resultado" : "Error"}: ${r.mensaje}${r.aviso ? ` ${r.aviso}` : ""}`;
       if (voz.current) voz.current.enviarTexto(nota);
       else anotarEnHistorial(nota);
     });
@@ -161,6 +166,7 @@ export function Asistente() {
   function cancelar() {
     pendiente.current = null;
     cerrarPropuesta("cancelada");
+    setQrVisible([]);
     const nota = "[Cancelé la acción propuesta con el botón; no la registres]";
     if (voz.current) voz.current.enviarTexto(nota);
     else anotarEnHistorial(nota);
@@ -217,6 +223,7 @@ export function Asistente() {
           if (r.pendiente) eventos.push({ tipo: "propuesta", propuesta: r.pendiente });
           if (r.ejecutada) eventos.push({ tipo: "ejecutada", ejecutada: r.ejecutada });
           if (r.opciones) eventos.push({ tipo: "opciones", opciones: r.opciones });
+          if (r.qr !== undefined) eventos.push({ tipo: "qr", qr: r.qr });
           if (r.pendiente === null && !r.ejecutada) cerrarPropuesta("cancelada");
           aplicarEventos(eventos);
           return r.respuesta;
@@ -274,6 +281,7 @@ export function Asistente() {
           onTerminar={() => voz.current?.detener()}
           onVerChat={() => setVozMinimizada(true)}
         >
+          {qrVisible.length > 0 && <PanelQr qrs={qrVisible} onCerrar={() => setQrVisible([])} className="mb-3" />}
           {propuestaPendiente ? (
             <TarjetaPropuesta
               propuesta={propuestaPendiente.propuesta}
@@ -302,7 +310,10 @@ export function Asistente() {
               )}
             >
               {ultimaEjecutada.ejecutada.ok ? <Check className="size-4" /> : <X className="size-4" />}
-              {ultimaEjecutada.ejecutada.mensaje}
+              <span>
+                {ultimaEjecutada.ejecutada.mensaje}
+                {ultimaEjecutada.ejecutada.aviso && <span className="block text-xs opacity-80">{ultimaEjecutada.ejecutada.aviso}</span>}
+              </span>
             </p>
           ) : null}
         </ModoVoz>
@@ -363,7 +374,7 @@ export function Asistente() {
               {mensajes.length === 0 && (
                 <div className="px-2 pt-6 text-center">
                   <p className="font-medium">¿En qué te ayudo?</p>
-                  <p className="mt-1 text-sm text-suave">Puedo registrar ventas, mercadería, traspasos y responder sobre tu negocio.</p>
+                  <p className="mt-1 text-sm text-suave">Puedo registrar ventas, crear productos, anotar mercadería que llega y responder sobre tu negocio.</p>
                   <div className="mt-5 flex flex-wrap justify-center gap-2">
                     {SUGERENCIAS.map((s) => (
                       <button
@@ -423,10 +434,13 @@ export function Asistente() {
                         )}
                       >
                         {m.ejecutada.ok ? <Check className="size-4 shrink-0" /> : <X className="size-4 shrink-0" />}
-                        <span className="flex-1">{m.ejecutada.mensaje}</span>
+                        <span className="flex-1">
+                          {m.ejecutada.mensaje}
+                          {m.ejecutada.aviso && <span className="mt-0.5 block text-xs opacity-80">{m.ejecutada.aviso}</span>}
+                        </span>
                         {m.ejecutada.enlace && (
-                          <Link href={m.ejecutada.enlace} onClick={() => setAbierto(false)} className="shrink-0 text-xs underline">
-                            Ver
+                          <Link href={m.ejecutada.enlace} onClick={() => setAbierto(false)} className="shrink-0 text-xs font-medium underline">
+                            {m.ejecutada.textoEnlace ?? "Ver"}
                           </Link>
                         )}
                       </div>
@@ -452,6 +466,12 @@ export function Asistente() {
               )}
               <div ref={fin} />
             </div>
+
+            {qrVisible.length > 0 && (
+              <div className="max-h-[55%] overflow-y-auto border-t border-linea px-4 pt-3">
+                <PanelQr qrs={qrVisible} onCerrar={() => setQrVisible([])} />
+              </div>
+            )}
 
             {/* Entrada */}
             <footer className="border-t border-linea p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -533,8 +553,15 @@ function TarjetaPropuesta({
     traspaso: <ArrowRightLeft className="size-4" />,
     entrada: <PackagePlus className="size-4" />,
     anulacion: <Undo2 className="size-4" />,
+    producto: <Package className="size-4" />,
   }[p.tipo];
-  const titulo = { venta: "Venta", traspaso: "Traspaso", entrada: "Llegó mercadería", anulacion: "Anular venta" }[p.tipo];
+  const titulo = {
+    venta: "Venta",
+    traspaso: "Traspaso",
+    entrada: "Llegó mercadería",
+    anulacion: "Anular venta",
+    producto: "Producto nuevo",
+  }[p.tipo];
 
   return (
     <div
@@ -590,6 +617,22 @@ function TarjetaPropuesta({
           <br />
           <span className="text-suave">Total {formatoMoneda(p.venta.total)} · el stock se devuelve</span>
         </p>
+      )}
+      {p.tipo === "producto" && (
+        <div className="text-sm">
+          <p className="font-medium">{p.nombre}</p>
+          <p className="text-suave">
+            {formatoMoneda(p.precio_venta)} por {p.unidad}
+            {p.precio_costo != null && ` · costo ${formatoMoneda(p.precio_costo)}`}
+          </p>
+          {p.categoria && <p className="text-suave">Categoría: {p.categoria.nombre}</p>}
+          {p.stock_inicial > 0 && p.sucursal && (
+            <p className="text-suave">
+              Stock: {fmtCantidad(p.stock_inicial, p.unidad)} en {p.sucursal.nombre}
+            </p>
+          )}
+          <p className="mt-2 text-xs text-suave">La foto y la etiqueta QR se agregan después, desde la ficha del producto.</p>
+        </div>
       )}
       {"nota" in p && p.nota && <p className="mt-1 text-xs text-suave">Nota: {p.nota}</p>}
 

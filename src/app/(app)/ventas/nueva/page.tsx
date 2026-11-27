@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Nueva venta" };
 export default function NuevaVentaPage() {
   return (
     <>
-      <Encabezado titulo="Nueva venta" subtitulo="Busca los productos y confirma. (Pronto también por voz 🎙️)" />
+      <Encabezado titulo="Nueva venta" subtitulo="Busca los productos y confirma. También puedes dictarla al asistente 🎙️" />
       <Suspense fallback={<Cargando />}>
         <Contenido />
       </Suspense>
@@ -35,7 +35,7 @@ async function Contenido() {
     );
   }
 
-  const [{ data }, { data: stocks }] = await Promise.all([
+  const [{ data }, { data: stocks }, { data: qrs }] = await Promise.all([
     supabase
       .from("productos")
       .select("id, nombre, alias, unidad, precio_venta, foto_path")
@@ -43,6 +43,8 @@ async function Contenido() {
       .eq("negocio_id", negocio.id)
       .order("nombre"),
     supabase.from("stock_sucursal").select("producto_id, stock").eq("sucursal_id", sucursal.id),
+    // Aparte: si la columna del QR aún no existe, la venta sigue funcionando.
+    supabase.from("productos").select("id, codigo_qr").eq("negocio_id", negocio.id).not("codigo_qr", "is", null),
   ]);
 
   const productos: ProductoVenta[] = (data ?? []).map((p) => ({
@@ -53,6 +55,7 @@ async function Contenido() {
     precio: Number(p.precio_venta),
     stock: Number(stocks?.find((s) => s.producto_id === p.id)?.stock ?? 0),
     foto: urlFoto(p.foto_path),
+    qr: (qrs?.find((q) => q.id === p.id)?.codigo_qr as string | undefined) ?? null,
   }));
 
   return (

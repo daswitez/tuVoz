@@ -2,6 +2,9 @@
 
 export type Origen = "chat" | "voz";
 
+/** QR de un producto para mostrar en pantalla durante la venta. */
+export type QrProducto = { producto_id: string; nombre: string; codigo: string };
+
 export type Propuesta =
   | {
       tipo: "venta";
@@ -33,11 +36,31 @@ export type Propuesta =
       nota?: string | null;
     }
   | {
+      tipo: "producto";
+      nombre: string;
+      unidad: string;
+      precio_venta: number;
+      precio_costo: number | null;
+      categoria: { id: string; nombre: string } | null;
+      stock_inicial: number;
+      stock_minimo: number;
+      alias: string[];
+      sucursal: { id: string; nombre: string } | null;
+    }
+  | {
       tipo: "anulacion";
       venta: { id: string; total: number; fecha: string; resumen: string };
     };
 
-export type Ejecutada = { ok: boolean; mensaje: string; enlace?: string };
+export type Ejecutada = {
+  ok: boolean;
+  mensaje: string;
+  enlace?: string;
+  /** Texto del enlace (por defecto "Ver"). */
+  textoEnlace?: string;
+  /** Lo que todavía falta completar (ej: al crear un producto: foto, QR). */
+  aviso?: string;
+};
 
 /** Lo que devuelve una herramienta: datos para el modelo + cambios para la UI. */
 export type ResultadoHerramienta = {
@@ -49,4 +72,6 @@ export type ResultadoHerramienta = {
   ejecutada?: Ejecutada;
   /** Opciones para que el usuario elija tocando (desambiguación). */
   opciones?: { id: string; texto: string }[];
+  /** QR a mostrar en pantalla (undefined = sin cambios, null = ocultar). */
+  qr?: QrProducto[] | null;
 };

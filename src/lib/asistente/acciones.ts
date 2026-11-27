@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { GoogleGenAI, Modality, type Content, type Part } from "@google/genai";
 import { obtenerContexto } from "@/lib/contexto";
 import { DECLARACIONES, ejecutarHerramienta, ejecutarPropuesta, instrucciones } from "./herramientas";
-import type { Ejecutada, Origen, Propuesta } from "./tipos";
+import type { Ejecutada, Origen, Propuesta, QrProducto } from "./tipos";
 
 const MODELO_TEXTO = process.env.GEMINI_MODELO_TEXTO || "gemini-3.5-flash-lite";
 const MODELO_VOZ = process.env.GEMINI_MODELO_VOZ || "gemini-3.8-live";
@@ -16,6 +16,7 @@ export type Evento =
   | { tipo: "propuesta"; propuesta: Propuesta }
   | { tipo: "ejecutada"; ejecutada: Ejecutada }
   | { tipo: "opciones"; opciones: { id: string; texto: string }[] }
+  | { tipo: "qr"; qr: QrProducto[] | null }
   | { tipo: "error"; texto: string };
 
 function clienteGemini(apiVersion?: string) {
@@ -92,6 +93,7 @@ export async function conversar(
           huboCambios ||= r.ejecutada.ok;
         }
         if (r.opciones) eventos.push({ tipo: "opciones", opciones: r.opciones });
+        if (r.qr !== undefined) eventos.push({ tipo: "qr", qr: r.qr });
         respuestas.push({ functionResponse: { id: llamada.id, name: llamada.name, response: r.respuesta } });
       }
       contents.push({ role: "user", parts: respuestas });
