@@ -8,7 +8,8 @@ import type { Diccionario } from "@/i18n/diccionarios";
 import type { Formato } from "@/lib/formato";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { GraficoColumnas, type PuntoColumna } from "@/components/graficos/columnas";
-import { BarraSegmentada, BarrasRanking, TarjetaKpi, variacion } from "@/components/graficos/basicos";
+import { BarraSegmentada, BarrasRanking, TarjetaKpi } from "@/components/graficos/basicos";
+import { variacion } from "@/components/graficos/variacion";
 import { BuscarPorQr } from "@/components/qr/buscar-por-qr";
 
 const PERIODOS = ["hoy", "7d", "30d", "mes", "90d"] as const;

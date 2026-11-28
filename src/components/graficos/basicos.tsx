@@ -4,12 +4,6 @@ import clsx from "clsx";
 import { useI18n } from "@/i18n/cliente";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 
-/** Variación porcentual vs el periodo anterior (null si no hay base para comparar). */
-export function variacion(actual: number, previo: number) {
-  if (previo === 0) return actual === 0 ? 0 : null;
-  return ((actual - previo) / previo) * 100;
-}
-
 /**
  * Tarjeta de indicador: etiqueta · valor · variación vs periodo anterior.
  * La variación lleva flecha + signo + texto (nunca solo color).
