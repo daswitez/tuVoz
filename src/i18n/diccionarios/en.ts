@@ -4,7 +4,7 @@ const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
 export const en: Diccionario = {
   app: {
-    nombre: "Comerciantes",
+    nombre: "youTalk",
     descripcion: "Inventory, sales and finances for your business, with a voice assistant.",
   },
 

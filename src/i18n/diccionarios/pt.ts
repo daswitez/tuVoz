@@ -5,7 +5,7 @@ const plural = (n: number, um: string, varios: string) => (n === 1 ? um : varios
 /** Português do Brasil (o público são comerciantes da América Latina). */
 export const pt: Diccionario = {
   app: {
-    nombre: "Comerciantes",
+    nombre: "youTalk",
     descripcion: "Estoque, vendas e finanças para o seu negócio, com assistente por voz.",
   },
 

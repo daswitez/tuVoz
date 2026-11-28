@@ -6,7 +6,7 @@ const plural = (n: number, uno: string, varios: string) => (n === 1 ? uno : vari
 
 export const es = {
   app: {
-    nombre: "Comerciantes",
+    nombre: "youTalk",
     descripcion: "Inventario, ventas y finanzas para tu negocio, con asistente por voz.",
   },
 

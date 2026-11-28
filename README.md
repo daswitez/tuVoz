@@ -1,4 +1,4 @@
-# Comerciantes — web
+# youTalk — web
 
 App de inventario y ventas para comerciantes, con asistente de voz (fases siguientes).
 Next.js 16 (App Router, Cache Components) + TypeScript + Tailwind + Supabase.
