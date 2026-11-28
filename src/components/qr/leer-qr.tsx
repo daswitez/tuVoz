@@ -4,6 +4,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import { Loader2, QrCode } from "lucide-react";
 import { ElegirImagen } from "@/components/elegir-imagen";
+import { useI18n } from "@/i18n/cliente";
 
 /** Lee el texto de un QR dentro de una foto o imagen. Devuelve null si no encuentra ninguno. */
 export async function leerQrDeImagen(archivo: File): Promise<string | null> {
@@ -31,13 +32,17 @@ export async function leerQrDeImagen(archivo: File): Promise<string | null> {
  */
 export function BotonLeerQr({
   onCodigo,
-  texto = "Escanear QR",
+  texto,
   className,
+  oscuro,
 }: {
   onCodigo: (codigo: string) => void;
   texto?: string;
   className?: string;
+  /** Botón principal (fondo oscuro) en vez del blanco por defecto. */
+  oscuro?: boolean;
 }) {
+  const { t } = useI18n();
   const [leyendo, setLeyendo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,9 +52,9 @@ export function BotonLeerQr({
     try {
       const codigo = await leerQrDeImagen(archivo);
       if (codigo) onCodigo(codigo);
-      else setError("No encontramos un QR en la foto. Prueba más cerca y con buena luz.");
+      else setError(t.qr.noEncontrado);
     } catch {
-      setError("No se pudo abrir la imagen.");
+      setError(t.qr.noAbrio);
     } finally {
       setLeyendo(false);
     }
@@ -61,12 +66,13 @@ export function BotonLeerQr({
         onArchivo={alElegir}
         disabled={leyendo}
         className={clsx(
-          "inline-flex items-center justify-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-linea hover:bg-fondo disabled:opacity-60",
+          "inline-flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm disabled:opacity-60",
+          oscuro ? "bg-oscuro text-white hover:bg-oscuro/90" : "bg-white ring-1 ring-linea hover:bg-fondo",
           className,
         )}
       >
         {leyendo ? <Loader2 className="size-4 animate-spin" /> : <QrCode className="size-4" />}
-        {leyendo ? "Leyendo..." : texto}
+        {leyendo ? t.qr.leyendo : (texto ?? t.qr.escanear)}
       </ElegirImagen>
       {error && (
         <span role="alert" className="mt-1 max-w-64 text-xs text-peligro">

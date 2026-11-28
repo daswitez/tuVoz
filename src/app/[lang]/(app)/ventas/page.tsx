@@ -3,20 +3,24 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { Mic, MessageSquare, Plus } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
-import { dinero, fecha } from "@/lib/formato";
+import { obtenerI18n } from "@/i18n/servidor";
 import { Cargando, Encabezado, Vacio } from "@/components/ui";
 
-export const metadata: Metadata = { title: "Ventas" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.ventas.titulo };
+}
 
-export default function VentasPage() {
+export default async function VentasPage() {
+  const { t } = await obtenerI18n();
   return (
     <>
       <Encabezado
-        titulo="Ventas"
-        subtitulo="Últimas 100 ventas"
+        titulo={t.ventas.titulo}
+        subtitulo={t.ventas.subtitulo}
         accion={
           <Link href="/ventas/nueva" className="inline-flex items-center gap-2 rounded-full bg-oscuro px-5 py-2.5 text-sm font-medium text-white">
-            <Plus className="size-4" /> Nueva venta
+            <Plus className="size-4" /> {t.ventas.nueva}
           </Link>
         }
       />
@@ -28,7 +32,7 @@ export default function VentasPage() {
 }
 
 async function Lista() {
-  const { supabase, negocio, sucursal } = await obtenerContexto();
+  const [{ supabase, negocio, sucursal }, { t, f }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
   const { data: ventas } = await supabase
     .from("ventas")
     .select("id, fecha, total, origen, estado, venta_items(nombre_producto, cantidad), creador:perfiles!ventas_creado_por_fkey(nombre), sucursales(nombre)")
@@ -38,7 +42,7 @@ async function Lista() {
     .limit(100);
 
   if (!ventas?.length) {
-    return <Vacio titulo="Aún no hay ventas" accion={<Link href="/ventas/nueva" className="text-sm underline">Registrar la primera</Link>} />;
+    return <Vacio titulo={t.ventas.aunNoHay} accion={<Link href="/ventas/nueva" className="text-sm underline">{t.ventas.registrarLaPrimera}</Link>} />;
   }
 
   return (
@@ -56,12 +60,12 @@ async function Lista() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{resumen || "—"}</p>
                 <p className="text-xs text-suave">
-                  {fecha(v.fecha)} · {(v.creador as unknown as { nombre: string } | null)?.nombre ?? "—"}
+                  {f.fecha(v.fecha)} · {(v.creador as unknown as { nombre: string } | null)?.nombre ?? "—"}
                   {!sucursal && ` · ${(v.sucursales as unknown as { nombre: string } | null)?.nombre ?? ""}`}
-                  {anulada && <span className="ml-2 rounded-full bg-peligro/10 px-2 py-0.5 text-peligro">Anulada</span>}
+                  {anulada && <span className="ml-2 rounded-full bg-peligro/10 px-2 py-0.5 text-peligro">{t.ventas.anulada}</span>}
                 </p>
               </div>
-              <span className={anulada ? "text-suave line-through" : "font-semibold"}>{dinero(v.total, negocio.moneda)}</span>
+              <span className={anulada ? "text-suave line-through" : "font-semibold"}>{f.dinero(v.total, negocio.moneda)}</span>
             </Link>
           </li>
         );

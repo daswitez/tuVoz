@@ -5,9 +5,11 @@ import clsx from "clsx";
 import { X } from "lucide-react";
 
 import type { QrProducto } from "@/lib/asistente/tipos";
+import { useI18n } from "@/i18n/cliente";
 
 /** Dibuja el QR a partir del código guardado (mismo contenido que la etiqueta original). */
 export function ImagenQr({ codigo, className }: { codigo: string; className?: string }) {
+  const { t } = useI18n();
   const [src, setSrc] = useState<string | null>(null);
   useEffect(() => {
     let vivo = true;
@@ -23,7 +25,7 @@ export function ImagenQr({ codigo, className }: { codigo: string; className?: st
   return (
     <div className={clsx("aspect-square overflow-hidden rounded-xl bg-white", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      {src ? <img src={src} alt="Código QR del producto" className="size-full" /> : <div className="size-full animate-pulse bg-fondo" />}
+      {src ? <img src={src} alt={t.qr.imagenAlt} className="size-full" /> : <div className="size-full animate-pulse bg-fondo" />}
     </div>
   );
 }
@@ -33,12 +35,13 @@ export function ImagenQr({ codigo, className }: { codigo: string; className?: st
  * hasta que el usuario lo cierre o pida otra cosa.
  */
 export function PanelQr({ qrs, onCerrar, className }: { qrs: QrProducto[]; onCerrar: () => void; className?: string }) {
+  const { t } = useI18n();
   if (!qrs.length) return null;
   return (
     <div className={clsx("rounded-2xl bg-white p-4 text-tinta ring-2 ring-miel", className)}>
       <div className="mb-3 flex items-start justify-between gap-2">
-        <p className="text-sm font-semibold">{qrs.length === 1 ? `QR de ${qrs[0].nombre}` : "QR de los productos"}</p>
-        <button onClick={onCerrar} aria-label="Cerrar QR" className="-m-1 grid size-8 shrink-0 place-items-center rounded-full hover:bg-fondo">
+        <p className="text-sm font-semibold">{qrs.length === 1 ? t.qr.qrDe(qrs[0].nombre) : t.qr.qrDeProductos}</p>
+        <button onClick={onCerrar} aria-label={t.qr.cerrar} className="-m-1 grid size-8 shrink-0 place-items-center rounded-full hover:bg-fondo">
           <X className="size-4" />
         </button>
       </div>

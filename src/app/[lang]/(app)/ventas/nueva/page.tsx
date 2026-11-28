@@ -3,16 +3,21 @@ import { Suspense } from "react";
 import { MapPin } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
 import { urlFoto } from "@/lib/supabase/env";
+import { obtenerI18n } from "@/i18n/servidor";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { SelectorSucursal } from "@/components/selector-sucursal";
 import { NuevaVenta, type ProductoVenta } from "./nueva-venta";
 
-export const metadata: Metadata = { title: "Nueva venta" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.ventas.nueva };
+}
 
-export default function NuevaVentaPage() {
+export default async function NuevaVentaPage() {
+  const { t } = await obtenerI18n();
   return (
     <>
-      <Encabezado titulo="Nueva venta" subtitulo="Busca los productos y confirma. También puedes dictarla al asistente 🎙️" />
+      <Encabezado titulo={t.ventas.nueva} subtitulo={t.ventas.nuevaSubtitulo} />
       <Suspense fallback={<Cargando />}>
         <Contenido />
       </Suspense>
@@ -21,15 +26,15 @@ export default function NuevaVentaPage() {
 }
 
 async function Contenido() {
-  const { supabase, negocio, sucursal, sucursales, puedeVerTodas } = await obtenerContexto();
+  const [{ supabase, negocio, sucursal, sucursales, puedeVerTodas }, { t }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
 
   if (!sucursal) {
     return (
       <Tarjeta className="max-w-md">
         <p className="mb-1 flex items-center gap-2 font-semibold">
-          <MapPin className="size-4" /> ¿En qué sucursal es la venta?
+          <MapPin className="size-4" /> {t.ventas.enQueSucursal}
         </p>
-        <p className="mb-4 text-sm text-suave">Estás viendo todas las sucursales. Elige una para vender.</p>
+        <p className="mb-4 text-sm text-suave">{t.ventas.estasViendoTodas}</p>
         <SelectorSucursal sucursales={sucursales} actual={null} puedeVerTodas={puedeVerTodas} />
       </Tarjeta>
     );
@@ -62,7 +67,7 @@ async function Contenido() {
     <>
       {sucursales.length > 1 && (
         <p className="mb-4 flex items-center gap-1.5 text-sm text-suave">
-          <MapPin className="size-4" /> Vendiendo en <b className="text-tinta">{sucursal.nombre}</b>
+          <MapPin className="size-4" /> {t.ventas.vendiendoEn} <b className="text-tinta">{sucursal.nombre}</b>
         </p>
       )}
       <NuevaVenta

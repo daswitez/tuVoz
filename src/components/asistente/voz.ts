@@ -14,6 +14,8 @@ export type CallbacksVoz = {
   alLlamarHerramienta: (nombre: string, args: Record<string, unknown>) => Promise<Record<string, unknown>>;
   alCambiarEstado: (estado: "conectando" | "escuchando" | "hablando" | "cerrada") => void;
   alError: (mensaje: string) => void;
+  /** Textos ya traducidos para los errores que se muestran al usuario. */
+  textos: { sinMicrofono: string; seCorto: string };
 };
 
 export type ControlVoz = {
@@ -124,7 +126,7 @@ export async function iniciarVoz(cb: CallbacksVoz): Promise<ControlVoz> {
     cb.alCambiarEstado("conectando");
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("Este navegador no permite usar el micrófono (en el celular hace falta HTTPS).");
+      throw new Error(cb.textos.sinMicrofono);
     }
 
     // 2) Permiso de micrófono y token del servidor en paralelo.
@@ -197,12 +199,12 @@ export async function iniciarVoz(cb: CallbacksVoz): Promise<ControlVoz> {
         },
         onerror: (e: ErrorEvent) => {
           console.error("[voz] error", e.message ?? e);
-          cb.alError("Se cortó la conexión de voz.");
+          cb.alError(cb.textos.seCorto);
         },
         onclose: (e: CloseEvent) => {
           if (!cerrada) {
             console.warn("[voz] cerrada por el servidor:", e.code, e.reason);
-            if (e.code !== 1000) cb.alError(`La sesión de voz se cerró${e.reason ? `: ${e.reason}` : ""}.`);
+            if (e.code !== 1000) cb.alError(`${cb.textos.seCorto}${e.reason ? ` (${e.reason})` : ""}`);
             limpiar();
           }
         },

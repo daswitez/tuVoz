@@ -4,27 +4,22 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, Package, Pencil } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
-import { cantidad, dinero, fecha } from "@/lib/formato";
+import { obtenerI18n } from "@/i18n/servidor";
 import { urlFoto } from "@/lib/supabase/env";
 import { Cargando, Tarjeta } from "@/components/ui";
 import { BotonDesactivar, FormStock, FormTraspaso, TarjetaQr } from "./acciones-producto";
 
-export const metadata: Metadata = { title: "Producto" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.productos.producto };
+}
 
-const TIPOS: Record<string, string> = {
-  inicial: "Stock inicial",
-  venta: "Venta",
-  entrada: "Entrada",
-  ajuste: "Corrección",
-  traspaso: "Traspaso",
-  anulacion: "Venta anulada",
-};
-
-export default function ProductoPage({ params }: PageProps<"/productos/[id]">) {
+export default async function ProductoPage({ params }: PageProps<"/[lang]/productos/[id]">) {
+  const { t } = await obtenerI18n();
   return (
     <>
       <Link href="/productos" className="mb-4 inline-flex items-center gap-1 text-sm text-suave hover:text-tinta">
-        <ArrowLeft className="size-4" /> Productos
+        <ArrowLeft className="size-4" /> {t.productos.titulo}
       </Link>
       <Suspense fallback={<Cargando />}>
         <Detalle params={params} />
@@ -33,9 +28,10 @@ export default function ProductoPage({ params }: PageProps<"/productos/[id]">) {
   );
 }
 
-async function Detalle({ params }: { params: PageProps<"/productos/[id]">["params"] }) {
+async function Detalle({ params }: { params: PageProps<"/[lang]/productos/[id]">["params"] }) {
   const { id } = await params;
-  const { supabase, negocio, esAdmin, sucursales, sucursal } = await obtenerContexto();
+  const [{ supabase, negocio, esAdmin, sucursales, sucursal }, { t, f }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
+  const TIPOS = t.productos.movimientos;
   let consultaMov = supabase
     .from("movimientos_inventario")
     .select("id, tipo, cantidad, stock_resultante, nota, fecha, venta_id, perfiles(nombre), sucursales(nombre)")
@@ -91,33 +87,33 @@ async function Detalle({ params }: { params: PageProps<"/productos/[id]">["param
               </div>
               {esAdmin && (
                 <Link href={`/productos/${p.id}/editar`} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fondo px-4 py-2 text-sm hover:bg-linea">
-                  <Pencil className="size-3.5" /> Editar
+                  <Pencil className="size-3.5" /> {t.comun.editar}
                 </Link>
               )}
             </div>
             {p.descripcion && <p className="mt-3 text-sm text-suave">{p.descripcion}</p>}
 
             <dl className={`mt-5 grid grid-cols-2 gap-3 ${esAdmin ? "sm:grid-cols-4" : ""}`}>
-              <Dato titulo="Precio venta" valor={dinero(p.precio_venta, m)} />
+              <Dato titulo={t.productos.precioVenta} valor={f.dinero(p.precio_venta, m)} />
               {esAdmin && (
                 <>
-                  <Dato titulo="Costo" valor={dinero(p.precio_costo, m)} />
-                  <Dato titulo="Ganancia x unidad" valor={margen == null ? "—" : dinero(margen, m)} />
+                  <Dato titulo={t.productos.costo} valor={f.dinero(p.precio_costo, m)} />
+                  <Dato titulo={t.productos.gananciaUnidad} valor={margen == null ? "—" : f.dinero(margen, m)} />
                 </>
               )}
               <Dato
-                titulo={sucursal ? (sucursales.length > 1 ? `Stock en ${sucursal.nombre}` : "Stock") : "Stock total"}
-                valor={cantidad(stockMostrado, p.unidad)}
+                titulo={sucursal ? (sucursales.length > 1 ? t.productos.stockEn(sucursal.nombre) : t.productos.stock) : t.productos.stockTotal}
+                valor={f.cantidad(stockMostrado, p.unidad)}
                 alerta={bajo}
               />
             </dl>
-            {p.alias?.length > 0 && <p className="mt-4 text-xs text-suave">También se llama: {p.alias.join(", ")}</p>}
+            {p.alias?.length > 0 && <p className="mt-4 text-xs text-suave">{t.productos.tambienSeLlama(p.alias.join(", "))}</p>}
           </div>
         </Tarjeta>
 
         <Tarjeta>
           <h2 className="mb-3 font-semibold">
-            Historial de stock{sucursal && sucursales.length > 1 ? ` · ${sucursal.nombre}` : ""}
+            {t.productos.historial}{sucursal && sucursales.length > 1 ? ` · ${sucursal.nombre}` : ""}
           </h2>
           {movimientos?.length ? (
             <ul className="divide-y divide-linea text-sm">
@@ -128,7 +124,7 @@ async function Detalle({ params }: { params: PageProps<"/productos/[id]">["param
                       {mv.venta_id ? <Link href={`/ventas/${mv.venta_id}`} className="underline-offset-2 hover:underline">{TIPOS[mv.tipo]}</Link> : TIPOS[mv.tipo]}
                     </p>
                     <p className="truncate text-xs text-suave">
-                      {fecha(mv.fecha)} · {(mv.perfiles as unknown as { nombre: string } | null)?.nombre ?? "—"}
+                      {f.fecha(mv.fecha)} · {(mv.perfiles as unknown as { nombre: string } | null)?.nombre ?? "—"}
                       {!sucursal && ` · ${(mv.sucursales as unknown as { nombre: string } | null)?.nombre ?? ""}`}
                       {mv.nota ? ` · ${mv.nota}` : ""}
                     </p>
@@ -136,45 +132,45 @@ async function Detalle({ params }: { params: PageProps<"/productos/[id]">["param
                   <div className="shrink-0 text-right">
                     <p className={Number(mv.cantidad) < 0 ? "text-peligro" : "text-salvia-fuerte"}>
                       {Number(mv.cantidad) > 0 ? "+" : ""}
-                      {cantidad(mv.cantidad)}
+                      {f.cantidad(mv.cantidad)}
                     </p>
-                    <p className="text-xs text-suave">queda {cantidad(mv.stock_resultante)}</p>
+                    <p className="text-xs text-suave">{t.productos.queda(f.cantidad(mv.stock_resultante))}</p>
                   </div>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-suave">Sin movimientos todavía.</p>
+            <p className="text-sm text-suave">{t.productos.sinMovimientos}</p>
           )}
         </Tarjeta>
       </div>
 
       <div className="space-y-6">
         <Tarjeta>
-          <h2 className="mb-3 font-semibold">Etiqueta QR</h2>
+          <h2 className="mb-3 font-semibold">{t.productos.etiquetaQr}</h2>
           <TarjetaQr id={p.id} tieneQr={Boolean(p.codigo_qr)} puedeEditar={esAdmin} />
         </Tarjeta>
         {sucursales.length > 1 && (
           <Tarjeta>
-            <h2 className="mb-3 font-semibold">Stock por sucursal</h2>
+            <h2 className="mb-3 font-semibold">{t.productos.stockPorSucursal}</h2>
             <ul className="space-y-1.5 text-sm">
               {porSucursal.map((s) => (
                 <li key={s.id} className="flex justify-between rounded-xl bg-panel px-3 py-2">
                   <span>{s.nombre}</span>
                   <span className={s.stock <= Number(p.stock_minimo) ? "font-medium text-peligro" : "font-medium"}>
-                    {cantidad(s.stock, p.unidad)}
+                    {f.cantidad(s.stock, p.unidad)}
                   </span>
                 </li>
               ))}
               <li className="flex justify-between px-3 pt-1 text-suave">
-                <span>Total</span>
-                <span>{cantidad(p.stock, p.unidad)}</span>
+                <span>{t.comun.total}</span>
+                <span>{f.cantidad(p.stock, p.unidad)}</span>
               </li>
             </ul>
           </Tarjeta>
         )}
         <Tarjeta>
-          <h2 className="mb-3 font-semibold">Actualizar stock</h2>
+          <h2 className="mb-3 font-semibold">{t.productos.actualizarStock}</h2>
           <FormStock
             id={p.id}
             unidad={p.unidad}
@@ -185,7 +181,7 @@ async function Detalle({ params }: { params: PageProps<"/productos/[id]">["param
         </Tarjeta>
         {esAdmin && sucursales.length > 1 && (
           <Tarjeta>
-            <h2 className="mb-3 font-semibold">Traspasar entre sucursales</h2>
+            <h2 className="mb-3 font-semibold">{t.productos.traspasarEntre}</h2>
             <FormTraspaso id={p.id} unidad={p.unidad} sucursales={porSucursal} origenPorDefecto={sucursal?.id} />
           </Tarjeta>
         )}

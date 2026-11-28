@@ -4,19 +4,21 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
-import { cantidad, dinero, fecha } from "@/lib/formato";
+import { obtenerI18n } from "@/i18n/servidor";
 import { Cargando, Tarjeta } from "@/components/ui";
 import { BotonAnular } from "./boton-anular";
 
-export const metadata: Metadata = { title: "Venta" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.ventas.venta };
+}
 
-const ORIGEN = { manual: "Manual", chat: "Asistente (chat)", voz: "Asistente (voz)" } as const;
-
-export default function VentaPage({ params }: PageProps<"/ventas/[id]">) {
+export default async function VentaPage({ params }: PageProps<"/[lang]/ventas/[id]">) {
+  const { t } = await obtenerI18n();
   return (
     <div className="max-w-2xl">
       <Link href="/ventas" className="mb-4 inline-flex items-center gap-1 text-sm text-suave hover:text-tinta">
-        <ArrowLeft className="size-4" /> Ventas
+        <ArrowLeft className="size-4" /> {t.ventas.titulo}
       </Link>
       <Suspense fallback={<Cargando />}>
         <Detalle params={params} />
@@ -25,9 +27,9 @@ export default function VentaPage({ params }: PageProps<"/ventas/[id]">) {
   );
 }
 
-async function Detalle({ params }: { params: PageProps<"/ventas/[id]">["params"] }) {
+async function Detalle({ params }: { params: PageProps<"/[lang]/ventas/[id]">["params"] }) {
   const { id } = await params;
-  const { supabase, negocio, esAdmin, userId } = await obtenerContexto();
+  const [{ supabase, negocio, esAdmin, userId }, { t, f }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
   const { data: v } = await supabase
     .from("ventas")
     .select("*, venta_items(*), creador:perfiles!ventas_creado_por_fkey(nombre), anulador:perfiles!ventas_anulada_por_fkey(nombre), sucursales(nombre)")
@@ -60,20 +62,20 @@ async function Detalle({ params }: { params: PageProps<"/ventas/[id]">["params"]
     <Tarjeta>
       <div className="mb-5 flex items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">Venta</h1>
+          <h1 className="text-xl font-semibold">{t.ventas.venta}</h1>
           <p className="text-sm text-suave">
-            {fecha(v.fecha)} · {ORIGEN[v.origen as keyof typeof ORIGEN]} · {(v.sucursales as { nombre: string } | null)?.nombre}
+            {f.fecha(v.fecha)} · {t.ventas.origen[v.origen as keyof typeof t.ventas.origen]} · {(v.sucursales as { nombre: string } | null)?.nombre}
           </p>
           <p className="text-sm text-suave">
-            Registrada por <b className="font-medium text-tinta">{creador}</b>
+            {t.ventas.registradaPor} <b className="font-medium text-tinta">{creador}</b>
           </p>
           {anulada && v.anulada_en && (
             <p className="text-sm text-peligro">
-              Anulada por {anulador ?? "—"} el {fecha(v.anulada_en)}
+              {t.ventas.anuladaPor(anulador ?? "—", f.fecha(v.anulada_en))}
             </p>
           )}
         </div>
-        {anulada && <span className="rounded-full bg-peligro/10 px-3 py-1 text-sm text-peligro">Anulada</span>}
+        {anulada && <span className="rounded-full bg-peligro/10 px-3 py-1 text-sm text-peligro">{t.ventas.anulada}</span>}
       </div>
 
       <ul className="divide-y divide-linea">
@@ -88,28 +90,28 @@ async function Detalle({ params }: { params: PageProps<"/ventas/[id]">["params"]
                 <span className="font-medium">{i.nombre_producto}</span>
               )}
               <p className="text-xs text-suave">
-                {cantidad(i.cantidad, i.unidad)} × {dinero(i.precio_unitario, m)}
+                {f.cantidad(i.cantidad, i.unidad)} × {f.dinero(i.precio_unitario, m)}
               </p>
             </div>
-            <span className="font-medium">{dinero(i.subtotal, m)}</span>
+            <span className="font-medium">{f.dinero(i.subtotal, m)}</span>
           </li>
         ))}
       </ul>
 
       <div className="mt-4 space-y-1 border-t border-linea pt-4 text-sm">
         <div className="flex justify-between text-base">
-          <span>Total</span>
-          <span className={`font-semibold ${anulada ? "line-through" : ""}`}>{dinero(v.total, m)}</span>
+          <span>{t.comun.total}</span>
+          <span className={`font-semibold ${anulada ? "line-through" : ""}`}>{f.dinero(v.total, m)}</span>
         </div>
         {!esAdmin ? null : v.costo_completo ? (
           <div className="flex justify-between text-suave">
-            <span>Ganancia</span>
-            <span>{dinero(ganancia, m)}</span>
+            <span>{t.ventas.ganancia}</span>
+            <span>{f.dinero(ganancia, m)}</span>
           </div>
         ) : (
-          <p className="text-xs text-suave">Ganancia no disponible: algún producto no tiene precio de costo.</p>
+          <p className="text-xs text-suave">{t.ventas.gananciaNoDisponible}</p>
         )}
-        {v.nota && <p className="pt-2 text-suave">Nota: {v.nota}</p>}
+        {v.nota && <p className="pt-2 text-suave">{t.comun.nota}: {v.nota}</p>}
       </div>
 
       {!anulada && puedeAnular && (

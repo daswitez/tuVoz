@@ -3,6 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
+import { i18nAccion } from "@/i18n/servidor";
 import { crearClienteServidor } from "./supabase/server";
 import type { Negocio, Rol, Sucursal } from "./tipos";
 
@@ -95,6 +96,6 @@ export const obtenerContexto = cache(async () => {
 /** Para server actions que solo pueden ejecutar dueño/admin. */
 export async function requerirAdmin() {
   const ctx = await obtenerContexto();
-  if (!ctx.esAdmin) throw new Error("Solo el dueño o un administrador puede hacer esto");
+  if (!ctx.esAdmin) throw new Error((await i18nAccion()).t.comun.sinPermiso);
   return ctx;
 }

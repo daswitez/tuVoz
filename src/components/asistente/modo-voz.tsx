@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import clsx from "clsx";
 import { Loader2, MessageSquareText, PhoneOff } from "lucide-react";
+import { useI18n } from "@/i18n/cliente";
 
 type Niveles = () => { entrada: number; salida: number };
 
@@ -93,18 +94,25 @@ export function ModoVoz({
   onTerminar: () => void;
   onVerChat: () => void;
 }) {
+  const { t } = useI18n();
   const textoEstado =
-    estado === "conectando" ? "Conectando…" : estado === "hablando" ? "Respondiendo…" : usuarioHablando ? "Te escucho…" : "Habla cuando quieras";
+    estado === "conectando"
+      ? t.asistente.conectando
+      : estado === "hablando"
+        ? t.asistente.respondiendo
+        : usuarioHablando
+          ? t.asistente.teEscuchoCorto
+          : t.asistente.hablaCuando;
 
   return (
-    <div role="dialog" aria-label="Modo voz" className="fixed inset-0 z-50 flex flex-col bg-oscuro text-white">
+    <div role="dialog" aria-label={t.asistente.modoVoz} className="fixed inset-0 z-50 flex flex-col bg-oscuro text-white">
       <div className="flex items-center justify-between px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <p className="flex items-center gap-2 text-sm text-white/60">
           <span className={clsx("size-2 rounded-full", estado === "conectando" ? "bg-white/40" : "animate-pulse bg-miel")} />
           {textoEstado}
         </p>
         <button onClick={onVerChat} className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs hover:bg-white/15">
-          <MessageSquareText className="size-3.5" /> Ver chat
+          <MessageSquareText className="size-3.5" /> {t.asistente.verChat}
         </button>
       </div>
 
@@ -116,7 +124,7 @@ export function ModoVoz({
             dichoUsuario ? "opacity-100" : "opacity-40",
           )}
         >
-          {dichoUsuario || (estado === "conectando" ? "" : "Ej: «registra dos ventas de tela oveja tomé»")}
+          {dichoUsuario || (estado === "conectando" ? "" : t.asistente.ejemploVoz)}
         </p>
 
         <div className="relative w-full max-w-2xl">
@@ -135,7 +143,7 @@ export function ModoVoz({
       <div className="flex justify-center pb-[max(2rem,env(safe-area-inset-bottom))] pt-4">
         <button
           onClick={onTerminar}
-          aria-label="Terminar conversación por voz"
+          aria-label={t.asistente.terminarVoz}
           className="grid size-16 place-items-center rounded-full bg-peligro text-white shadow-lg transition hover:scale-105"
         >
           <PhoneOff className="size-6" />

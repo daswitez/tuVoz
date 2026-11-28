@@ -5,15 +5,16 @@ import { usePathname } from "next/navigation";
 import { Suspense } from "react";
 import clsx from "clsx";
 import { House, Package, Tags, Receipt, Sparkles, Users, MapPin } from "lucide-react";
+import { useI18n } from "@/i18n/cliente";
 import { EVENTO_ABRIR } from "./asistente/asistente";
 
 export const ENLACES = [
-  { href: "/", label: "Inicio", icono: House },
-  { href: "/ventas", label: "Ventas", icono: Receipt },
-  { href: "/productos", label: "Productos", icono: Package },
-  { href: "/equipo", label: "Equipo", icono: Users },
-  { href: "/sucursales", label: "Sucursales", icono: MapPin },
-  { href: "/categorias", label: "Categorías", icono: Tags },
+  { href: "/", clave: "inicio", icono: House },
+  { href: "/ventas", clave: "ventas", icono: Receipt },
+  { href: "/productos", clave: "productos", icono: Package },
+  { href: "/equipo", clave: "equipo", icono: Users },
+  { href: "/sucursales", clave: "sucursales", icono: MapPin },
+  { href: "/categorias", clave: "categorias", icono: Tags },
 ] as const;
 
 function activo(ruta: string, href: string) {
@@ -21,9 +22,10 @@ function activo(ruta: string, href: string) {
 }
 
 function NavLateralBase({ ruta }: { ruta: string }) {
+  const { t } = useI18n();
   return (
     <nav className="space-y-1">
-      {ENLACES.map(({ href, label, icono: Icono }) => (
+      {ENLACES.map(({ href, clave, icono: Icono }) => (
         <Link
           key={href}
           href={href}
@@ -34,7 +36,7 @@ function NavLateralBase({ ruta }: { ruta: string }) {
         >
           {activo(ruta, href) && <span className="absolute -left-4 h-6 w-1 rounded-r bg-miel" />}
           <Icono className="size-4.5" />
-          {label}
+          {t.nav[clave]}
         </Link>
       ))}
     </nav>
@@ -43,8 +45,9 @@ function NavLateralBase({ ruta }: { ruta: string }) {
 
 /** Barra inferior para celular, con botón central que abre el asistente. */
 function NavInferiorBase({ ruta }: { ruta: string }) {
+  const { t } = useI18n();
   const [a, b, c, d] = ENLACES;
-  const item = ({ href, label, icono: Icono }: (typeof ENLACES)[number]) => (
+  const item = ({ href, clave, icono: Icono }: (typeof ENLACES)[number]) => (
     <Link
       key={href}
       href={href}
@@ -54,7 +57,7 @@ function NavInferiorBase({ ruta }: { ruta: string }) {
       )}
     >
       <Icono className="size-5" />
-      {label}
+      {t.nav[clave]}
     </Link>
   );
 
@@ -64,7 +67,7 @@ function NavInferiorBase({ ruta }: { ruta: string }) {
       {item(b)}
       <button
         onClick={() => window.dispatchEvent(new Event(EVENTO_ABRIR))}
-        aria-label="Abrir asistente"
+        aria-label={t.nav.abrirAsistente}
         className="mx-1 grid size-12 shrink-0 place-items-center rounded-full bg-oscuro text-miel shadow-md"
       >
         <Sparkles className="size-6" />

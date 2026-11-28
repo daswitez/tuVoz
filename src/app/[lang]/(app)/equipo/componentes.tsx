@@ -5,7 +5,8 @@ import { Check, Copy, LogOut, MapPin, Trash2, UserMinus } from "lucide-react";
 import clsx from "clsx";
 import { Boton, MensajeError, Selector } from "@/components/ui";
 import { useFormAccion } from "@/components/use-form-accion";
-import { ROLES, type Rol } from "@/lib/tipos";
+import type { Rol } from "@/lib/tipos";
+import { useI18n } from "@/i18n/cliente";
 import { asignarSucursal, cambiarRol, crearInvitacion, quitarMiembro, revocarInvitacion } from "./actions";
 
 const COLOR_ROL: Record<Rol, string> = {
@@ -39,6 +40,7 @@ export function FilaMiembro({
   sucursales: { id: string; nombre: string }[];
   puedeAsignar: boolean;
 }) {
+  const { t } = useI18n();
   const [pendiente, iniciar] = useTransition();
   const [error, setError] = useState<string>();
 
@@ -58,10 +60,10 @@ export function FilaMiembro({
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">
-            {nombre} {esYo && <span className="text-xs font-normal text-suave">(tú)</span>}
+            {nombre} {esYo && <span className="text-xs font-normal text-suave">{t.equipo.tu}</span>}
           </p>
           <p className="truncate text-xs text-suave">
-            {email} · desde {desde}
+            {email} · {t.equipo.desde(desde)}
           </p>
         </div>
 
@@ -71,29 +73,28 @@ export function FilaMiembro({
             disabled={pendiente}
             onChange={(e) => {
               const nuevo = e.target.value as Rol;
-              const aviso = nuevo === "dueno" ? `\n${nombre} tendrá control total, igual que tú.` : "";
-              if (confirm(`¿Cambiar el cargo de ${nombre} a ${ROLES[nuevo].nombre}?${aviso}`)) {
+              if (confirm(t.equipo.confirmarCargo(nombre, t.roles[nuevo].nombre, nuevo === "dueno"))) {
                 ejecutar(() => cambiarRol(userId, nuevo));
               }
             }}
-            aria-label={`Cargo de ${nombre}`}
+            aria-label={t.equipo.cargoDe(nombre)}
             className="rounded-full border border-linea bg-white px-3 py-1.5 text-sm"
           >
             {(rolesAsignables.includes(rol) ? rolesAsignables : [rol, ...rolesAsignables]).map((r) => (
               <option key={r} value={r}>
-                {ROLES[r].nombre}
+                {t.roles[r].nombre}
               </option>
             ))}
           </select>
         ) : (
-          <span className={clsx("rounded-full px-3 py-1 text-xs font-medium", COLOR_ROL[rol])}>{ROLES[rol].nombre}</span>
+          <span className={clsx("rounded-full px-3 py-1 text-xs font-medium", COLOR_ROL[rol])}>{t.roles[rol].nombre}</span>
         )}
 
         {puedeGestionar && (
           <button
             disabled={pendiente}
-            aria-label={`Quitar a ${nombre}`}
-            onClick={() => confirm(`¿Quitar a ${nombre} del negocio? Ya no podrá entrar.`) && ejecutar(() => quitarMiembro(userId))}
+            aria-label={t.equipo.quitarA(nombre)}
+            onClick={() => confirm(t.equipo.confirmarQuitar(nombre)) && ejecutar(() => quitarMiembro(userId))}
             className="grid size-8 place-items-center rounded-full text-suave hover:bg-peligro/10 hover:text-peligro"
           >
             <UserMinus className="size-4" />
@@ -102,9 +103,9 @@ export function FilaMiembro({
         {esYo && (
           <button
             disabled={pendiente}
-            aria-label="Salir del negocio"
-            title="Salir del negocio"
-            onClick={() => confirm("¿Salir de este negocio? Necesitarás una nueva invitación para volver.") && ejecutar(() => quitarMiembro(userId))}
+            aria-label={t.equipo.salir}
+            title={t.equipo.salir}
+            onClick={() => confirm(t.equipo.confirmarSalir) && ejecutar(() => quitarMiembro(userId))}
             className="grid size-8 place-items-center rounded-full text-suave hover:bg-peligro/10 hover:text-peligro"
           >
             <LogOut className="size-4" />
@@ -115,13 +116,13 @@ export function FilaMiembro({
       <div className="mt-2 flex items-center gap-2 pl-13 text-xs text-suave">
         <MapPin className="size-3.5 shrink-0" />
         {rol !== "empleado" ? (
-          <span>Todas las sucursales (por su cargo)</span>
+          <span>{t.equipo.todasPorCargo}</span>
         ) : puedeAsignar ? (
           <>
             <select
               value={sucursalId ?? ""}
               disabled={pendiente}
-              aria-label={`Sucursal de ${nombre}`}
+              aria-label={t.equipo.sucursalDe(nombre)}
               onChange={(e) => ejecutar(() => asignarSucursal(userId, e.target.value || null))}
               className="rounded-lg border border-linea bg-white px-2 py-1 text-xs"
             >
@@ -130,12 +131,12 @@ export function FilaMiembro({
                   {s.nombre}
                 </option>
               ))}
-              <option value="">Todas las sucursales</option>
+              <option value="">{t.comun.todasLasSucursales}</option>
             </select>
-            {!sucursalId && <span className="text-miel-fuerte">sin sucursal fija: verá todas, incluso las nuevas</span>}
+            {!sucursalId && <span className="text-miel-fuerte">{t.equipo.sinSucursalFija}</span>}
           </>
         ) : (
-          <span>{sucursales.find((s) => s.id === sucursalId)?.nombre ?? "Todas las sucursales"}</span>
+          <span>{sucursales.find((s) => s.id === sucursalId)?.nombre ?? t.comun.todasLasSucursales}</span>
         )}
       </div>
       <div className="mt-2 empty:hidden">
@@ -154,40 +155,41 @@ export function FormInvitacion({
   sucursales: { id: string; nombre: string }[];
   sucursalPorDefecto?: string;
 }) {
+  const { t } = useI18n();
   const [estado, onSubmit, pendiente] = useFormAccion(crearInvitacion);
   const [rolElegido, setRolElegido] = useState("empleado");
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <Selector label="Cargo" name="rol" value={rolElegido} onChange={(e) => setRolElegido(e.target.value)}>
-          <option value="empleado">Empleado</option>
-          {puedeInvitarAdmin && <option value="admin">Administrador</option>}
+        <Selector label={t.equipo.cargo} name="rol" value={rolElegido} onChange={(e) => setRolElegido(e.target.value)}>
+          <option value="empleado">{t.roles.empleado.nombre}</option>
+          {puedeInvitarAdmin && <option value="admin">{t.roles.admin.nombre}</option>}
         </Selector>
-        <Selector label="Vence en" name="dias" defaultValue="7">
-          <option value="1">1 día</option>
-          <option value="7">7 días</option>
-          <option value="30">30 días</option>
+        <Selector label={t.equipo.venceEn} name="dias" defaultValue="7">
+          <option value="1">{t.equipo.dias(1)}</option>
+          <option value="7">{t.equipo.dias(7)}</option>
+          <option value="30">{t.equipo.dias(30)}</option>
         </Selector>
       </div>
       {rolElegido === "empleado" && (
         // Siempre visible: aunque haya una sola sucursal, el empleado queda asignado a ella
         // y no ve automáticamente las sucursales que se abran después.
-        <Selector label="Trabajará en" name="sucursal_id" defaultValue={sucursalPorDefecto ?? sucursales[0]?.id ?? "todas"}>
+        <Selector label={t.equipo.trabajaraEn} name="sucursal_id" defaultValue={sucursalPorDefecto ?? sucursales[0]?.id ?? "todas"}>
           {sucursales.map((s) => (
             <option key={s.id} value={s.id}>
               {s.nombre}
             </option>
           ))}
-          <option value="todas">Todas las sucursales</option>
+          <option value="todas">{t.comun.todasLasSucursales}</option>
         </Selector>
       )}
-      <Selector label="Usos" name="usos" defaultValue="1">
-        <option value="1">Una sola persona</option>
-        <option value="ilimitado">Varias personas (ej: todo el equipo)</option>
+      <Selector label={t.equipo.usos} name="usos" defaultValue="1">
+        <option value="1">{t.equipo.unaPersona}</option>
+        <option value="ilimitado">{t.equipo.variasPersonas}</option>
       </Selector>
       <MensajeError mensaje={estado?.error} />
       <Boton type="submit" disabled={pendiente} className="w-full">
-        {pendiente ? "Generando..." : "Generar código"}
+        {pendiente ? t.equipo.generando : t.equipo.generar}
       </Boton>
     </form>
   );
@@ -210,6 +212,7 @@ export function TarjetaInvitacion({
   detalle: string;
   creador: string;
 }) {
+  const { t } = useI18n();
   const [copiado, setCopiado] = useState(false);
   const [verQr, setVerQr] = useState(false);
   const [pendiente, iniciar] = useTransition();
@@ -220,7 +223,7 @@ export function TarjetaInvitacion({
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2000);
     } catch {
-      prompt("Copia este enlace:", enlace);
+      prompt(t.equipo.copiaEnlace, enlace);
     }
   }
 
@@ -230,14 +233,14 @@ export function TarjetaInvitacion({
         <div>
           <p className="font-mono text-2xl font-semibold tracking-[0.2em]">{codigo}</p>
           <p className="mt-1 text-xs text-suave">
-            <span className={clsx("mr-1 rounded-full px-2 py-0.5 font-medium text-tinta", COLOR_ROL[rol])}>{ROLES[rol].nombre}</span>
-            {detalle} · por {creador}
+            <span className={clsx("mr-1 rounded-full px-2 py-0.5 font-medium text-tinta", COLOR_ROL[rol])}>{t.roles[rol].nombre}</span>
+            {detalle} · {t.equipo.por(creador)}
           </p>
         </div>
         <button
           disabled={pendiente}
-          aria-label="Revocar invitación"
-          onClick={() => confirm(`¿Revocar el código ${codigo}?`) && iniciar(() => revocarInvitacion(id))}
+          aria-label={t.equipo.revocar}
+          onClick={() => confirm(t.equipo.confirmarRevocar(codigo)) && iniciar(() => revocarInvitacion(id))}
           className="grid size-8 shrink-0 place-items-center rounded-full text-suave hover:bg-peligro/10 hover:text-peligro"
         >
           <Trash2 className="size-4" />
@@ -248,18 +251,18 @@ export function TarjetaInvitacion({
         <div
           className="mx-auto mt-4 w-full max-w-[220px] [&_svg]:h-auto [&_svg]:w-full"
           role="img"
-          aria-label={`Código QR para unirse con ${codigo}`}
+          aria-label={t.equipo.qrPara(codigo)}
           dangerouslySetInnerHTML={{ __html: qr }}
         />
       )}
 
       <div className="mt-4 flex gap-2">
         <Boton variante="secundario" className="flex-1 px-3" onClick={() => setVerQr((v) => !v)}>
-          {verQr ? "Ocultar QR" : "Mostrar QR"}
+          {verQr ? t.equipo.ocultarQr : t.equipo.mostrarQr}
         </Boton>
         <Boton variante="secundario" className="flex-1 px-3" onClick={copiar}>
           {copiado ? <Check className="size-4" /> : <Copy className="size-4" />}
-          {copiado ? "Copiado" : "Copiar enlace"}
+          {copiado ? t.equipo.copiado : t.equipo.copiarEnlace}
         </Boton>
       </div>
     </div>

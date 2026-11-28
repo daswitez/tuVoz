@@ -1,4 +1,7 @@
+"use client";
+
 import clsx from "clsx";
+import { useI18n } from "@/i18n/cliente";
 import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
 
 /** Variación porcentual vs el periodo anterior (null si no hay base para comparar). */
@@ -32,16 +35,17 @@ export function TarjetaKpi({
   nota?: string;
   destacada?: boolean;
 }) {
+  const { t, f } = useI18n();
   const Icono = delta == null || Math.abs(delta) < 0.5 ? Minus : delta > 0 ? ArrowUpRight : ArrowDownRight;
   const igual = delta != null && Math.abs(delta) < 0.5;
   const texto =
     delta == null
       ? null
       : igual
-        ? "igual"
-        : `${new Intl.NumberFormat("es", { maximumFractionDigits: 0 }).format(Math.abs(delta))}% ${delta > 0 ? "más" : "menos"}`;
+        ? t.inicio.kpi.igual
+        : t.inicio.kpi.masMenos(f.numeroCon({ maximumFractionDigits: 0 }).format(Math.abs(delta)), delta > 0);
   const pie =
-    nota ?? (delta === null ? `sin datos de ${comparadoCon} para comparar` : delta === undefined ? null : `que ${comparadoCon}`);
+    nota ?? (delta === null ? t.inicio.kpi.sinDatos(comparadoCon) : delta === undefined ? null : t.inicio.kpi.que(comparadoCon));
 
   return (
     <div className={clsx("rounded-3xl p-5 ring-1 ring-black/5", destacada ? "bg-oscuro text-white" : "bg-white")}>
@@ -81,14 +85,17 @@ export function TarjetaKpi({
  */
 export function BarrasRanking({
   filas,
-  formatoValor,
-  vacio = "Sin datos en este periodo",
+  moneda,
+  vacio,
 }: {
   filas: { nombre: string; valor: number; detalle?: string }[];
-  formatoValor: (v: number) => string;
+  /** Los valores son montos en esta moneda. */
+  moneda: string;
   vacio?: string;
 }) {
-  if (!filas.length) return <p className="py-6 text-center text-sm text-suave">{vacio}</p>;
+  const { t, f } = useI18n();
+  const formatoValor = (v: number) => f.dinero(v, moneda);
+  if (!filas.length) return <p className="py-6 text-center text-sm text-suave">{vacio ?? t.graficos.sinDatos}</p>;
   const max = Math.max(...filas.map((f) => f.valor), 1);
   const total = filas.reduce((s, f) => s + f.valor, 0);
 
@@ -128,8 +135,9 @@ const TINTA_SOBRE = ["#ffffff", "#ffffff", "#0b0b0b"];
  * si entra y una leyenda con los nombres y cantidades.
  */
 export function BarraSegmentada({ partes }: { partes: { nombre: string; valor: number }[] }) {
+  const { t } = useI18n();
   const total = partes.reduce((s, p) => s + p.valor, 0);
-  if (!total) return <p className="py-6 text-center text-sm text-suave">Sin ventas en este periodo</p>;
+  if (!total) return <p className="py-6 text-center text-sm text-suave">{t.graficos.sinVentas}</p>;
 
   return (
     <div>

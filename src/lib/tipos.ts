@@ -1,23 +1,10 @@
 export type Rol = "dueno" | "admin" | "empleado";
 
-export const ROLES: Record<Rol, { nombre: string; descripcion: string }> = {
-  dueno: { nombre: "Dueño", descripcion: "Control total del negocio y del equipo" },
-  admin: { nombre: "Administrador", descripcion: "Gestiona productos, stock, ventas y empleados" },
-  empleado: { nombre: "Empleado", descripcion: "Registra ventas y mercadería que llega" },
-};
+/** Orden en que se muestran los cargos. Nombres y descripciones: diccionario (t.roles). */
+export const ROLES: Rol[] = ["dueno", "admin", "empleado"];
 
-export const MONEDAS = [
-  { codigo: "BOB", nombre: "Boliviano (Bs)" },
-  { codigo: "ARS", nombre: "Peso argentino" },
-  { codigo: "CLP", nombre: "Peso chileno" },
-  { codigo: "COP", nombre: "Peso colombiano" },
-  { codigo: "MXN", nombre: "Peso mexicano" },
-  { codigo: "PEN", nombre: "Sol peruano" },
-  { codigo: "PYG", nombre: "Guaraní" },
-  { codigo: "UYU", nombre: "Peso uruguayo" },
-  { codigo: "USD", nombre: "Dólar" },
-  { codigo: "EUR", nombre: "Euro" },
-] as const;
+/** Monedas disponibles. El nombre visible está en el diccionario (t.monedas). */
+export const MONEDAS = ["BOB", "ARS", "CLP", "COP", "MXN", "PEN", "PYG", "UYU", "USD", "EUR"] as const;
 
 export type Negocio = {
   id: string;

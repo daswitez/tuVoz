@@ -5,6 +5,7 @@ import { Check, Pencil, Trash2, X } from "lucide-react";
 import { Boton, MensajeError } from "@/components/ui";
 import { crearCategoria, eliminarCategoria, renombrarCategoria } from "./actions";
 import type { EstadoForm } from "@/lib/tipos";
+import { useI18n } from "@/i18n/cliente";
 
 const COLORES = ["#c6d1b8", "#f4d98c", "#a9abf5", "#f2b8a2", "#9fd3e0", "#e2c2e8", "#d9d4c7"];
 
@@ -25,6 +26,7 @@ function SelectorColor({ inicial }: { inicial?: string | null }) {
 }
 
 export function FormNuevaCategoria() {
+  const { t } = useI18n();
   const [estado, accion, pendiente] = useActionState(crearCategoria, undefined);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -37,11 +39,11 @@ export function FormNuevaCategoria() {
         <input
           name="nombre"
           required
-          placeholder="Nueva categoría (ej: Telas, Hilos, Botones)"
+          placeholder={t.categorias.nuevaPlaceholder}
           className="min-w-0 flex-1 rounded-xl border border-linea px-3.5 py-2.5 text-sm outline-none focus:border-oscuro"
         />
         <Boton type="submit" disabled={pendiente}>
-          {pendiente ? "..." : "Crear"}
+          {pendiente ? "..." : t.comun.crear}
         </Boton>
       </div>
       <SelectorColor />
@@ -59,6 +61,7 @@ export function FilaCategoria({
   totalProductos: number;
   editable: boolean;
 }) {
+  const { t } = useI18n();
   const [editando, setEditando] = useState(false);
   const [estado, accion, pendiente] = useActionState(async (previo: EstadoForm, formData: FormData) => {
     const r = await renombrarCategoria(categoria.id, previo, formData);
@@ -79,10 +82,10 @@ export function FilaCategoria({
               required
               className="min-w-0 flex-1 rounded-xl border border-linea px-3 py-2 text-sm outline-none focus:border-oscuro"
             />
-            <button disabled={pendiente} aria-label="Guardar" className="grid size-9 place-items-center rounded-full bg-oscuro text-white">
+            <button disabled={pendiente} aria-label={t.comun.guardar} className="grid size-9 place-items-center rounded-full bg-oscuro text-white">
               <Check className="size-4" />
             </button>
-            <button type="button" onClick={() => setEditando(false)} aria-label="Cancelar" className="grid size-9 place-items-center rounded-full bg-fondo">
+            <button type="button" onClick={() => setEditando(false)} aria-label={t.comun.cancelar} className="grid size-9 place-items-center rounded-full bg-fondo">
               <X className="size-4" />
             </button>
           </div>
@@ -97,18 +100,17 @@ export function FilaCategoria({
     <li className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 ring-1 ring-black/5">
       <span className="size-3 shrink-0 rounded-full" style={{ background: categoria.color ?? "#d9d4c7" }} />
       <span className="flex-1 truncate font-medium">{categoria.nombre}</span>
-      <span className="text-xs text-suave">{totalProductos} productos</span>
+      <span className="text-xs text-suave">{t.categorias.productos(totalProductos)}</span>
       {editable && (
         <>
-      <button onClick={() => setEditando(true)} aria-label="Editar" className="grid size-8 place-items-center rounded-full text-suave hover:bg-fondo">
+      <button onClick={() => setEditando(true)} aria-label={t.comun.editar} className="grid size-8 place-items-center rounded-full text-suave hover:bg-fondo">
         <Pencil className="size-4" />
       </button>
       <button
         disabled={borrando}
-        aria-label="Eliminar"
+        aria-label={t.comun.eliminar}
         onClick={() => {
-          const aviso = totalProductos ? `\n${totalProductos} productos quedarán sin categoría.` : "";
-          if (confirm(`¿Eliminar la categoría "${categoria.nombre}"?${aviso}`)) {
+          if (confirm(t.categorias.confirmarEliminar(categoria.nombre, totalProductos))) {
             iniciarBorrado(() => eliminarCategoria(categoria.id));
           }
         }}

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Camera, Images } from "lucide-react";
+import { useI18n } from "@/i18n/cliente";
 
 /**
  * Botón que deja elegir de dónde sacar la imagen: la cámara o la galería.
@@ -22,6 +23,7 @@ export function ElegirImagen({
   disabled?: boolean;
   alinear?: "izquierda" | "centro";
 }) {
+  const { t } = useI18n();
   const [abierto, setAbierto] = useState(false);
   const camara = useRef<HTMLInputElement>(null);
   const galeria = useRef<HTMLInputElement>(null);
@@ -60,10 +62,10 @@ export function ElegirImagen({
           )}
         >
           <button type="button" role="menuitem" onClick={() => camara.current?.click()} className={opcion}>
-            <Camera className="size-4" /> Tomar foto
+            <Camera className="size-4" /> {t.qr.tomarFoto}
           </button>
           <button type="button" role="menuitem" onClick={() => galeria.current?.click()} className={opcion}>
-            <Images className="size-4" /> Elegir de la galería
+            <Images className="size-4" /> {t.qr.galeria}
           </button>
         </span>
       )}

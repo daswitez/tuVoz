@@ -2,18 +2,23 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
 import { obtenerContexto } from "@/lib/contexto";
+import { obtenerI18n } from "@/i18n/servidor";
 import { urlFoto } from "@/lib/supabase/env";
 import type { Producto } from "@/lib/tipos";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { FormProducto } from "../../form-producto";
 import { actualizarProducto } from "../../actions";
 
-export const metadata: Metadata = { title: "Editar producto" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.productos.editar };
+}
 
-export default function EditarProductoPage({ params }: PageProps<"/productos/[id]/editar">) {
+export default async function EditarProductoPage({ params }: PageProps<"/[lang]/productos/[id]/editar">) {
+  const { t } = await obtenerI18n();
   return (
     <div className="max-w-4xl">
-      <Encabezado titulo="Editar producto" />
+      <Encabezado titulo={t.productos.editar} />
       <Suspense fallback={<Cargando />}>
         <Contenido params={params} />
       </Suspense>
@@ -21,7 +26,7 @@ export default function EditarProductoPage({ params }: PageProps<"/productos/[id
   );
 }
 
-async function Contenido({ params }: { params: PageProps<"/productos/[id]/editar">["params"] }) {
+async function Contenido({ params }: { params: PageProps<"/[lang]/productos/[id]/editar">["params"] }) {
   const { id } = await params;
   const { supabase, negocio, esAdmin } = await obtenerContexto();
   if (!esAdmin) redirect("/productos");

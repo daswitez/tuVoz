@@ -5,9 +5,11 @@ import { MapPin, Pencil, Store, X } from "lucide-react";
 import { Boton, Campo, MensajeError } from "@/components/ui";
 import { useFormAccion } from "@/components/use-form-accion";
 import type { EstadoForm, Sucursal } from "@/lib/tipos";
+import { useI18n } from "@/i18n/cliente";
 import { crearSucursal, desactivarSucursal, editarSucursal } from "./actions";
 
 export function FormNuevaSucursal() {
+  const { t } = useI18n();
   const [estado, onSubmit, pendiente] = useFormAccion(crearSucursal);
   const form = useRef<HTMLFormElement>(null);
   useEffect(() => {
@@ -16,10 +18,10 @@ export function FormNuevaSucursal() {
 
   return (
     <form ref={form} onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-      <Campo label="Nombre" name="nombre" placeholder="Ej: Sucursal Centro" required />
-      <Campo label="Dirección (opcional)" name="direccion" placeholder="Ej: Av. Principal 123" />
+      <Campo label={t.comun.nombre} name="nombre" placeholder={t.sucursales.nombrePlaceholder} required />
+      <Campo label={t.sucursales.direccionOpcional} name="direccion" placeholder={t.sucursales.direccionPlaceholder} />
       <Boton type="submit" disabled={pendiente}>
-        {pendiente ? "Creando..." : "Crear"}
+        {pendiente ? t.comun.creando : t.comun.crear}
       </Boton>
       <div className="sm:col-span-3 empty:hidden">
         <MensajeError mensaje={estado?.error} />
@@ -39,6 +41,7 @@ export function FilaSucursal({
   editable: boolean;
   unica: boolean;
 }) {
+  const { t } = useI18n();
   const [editando, setEditando] = useState(false);
   const [error, setError] = useState<string>();
   const [pendiente, iniciar] = useTransition();
@@ -52,13 +55,13 @@ export function FilaSucursal({
     return (
       <li className="rounded-2xl bg-white p-4 ring-1 ring-black/5">
         <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <Campo label="Nombre" name="nombre" defaultValue={sucursal.nombre} required autoFocus />
-          <Campo label="Dirección" name="direccion" defaultValue={sucursal.direccion ?? ""} />
+          <Campo label={t.comun.nombre} name="nombre" defaultValue={sucursal.nombre} required autoFocus />
+          <Campo label={t.sucursales.direccion} name="direccion" defaultValue={sucursal.direccion ?? ""} />
           <div className="flex gap-2">
             <Boton type="submit" disabled={guardando}>
-              Guardar
+              {t.comun.guardar}
             </Boton>
-            <Boton type="button" variante="fantasma" onClick={() => setEditando(false)} aria-label="Cancelar">
+            <Boton type="button" variante="fantasma" onClick={() => setEditando(false)} aria-label={t.comun.cancelar}>
               <X className="size-4" />
             </Boton>
           </div>
@@ -84,12 +87,12 @@ export function FilaSucursal({
                 <MapPin className="size-3" /> {sucursal.direccion} ·
               </>
             )}{" "}
-            {asignados} {asignados === 1 ? "persona asignada" : "personas asignadas"}
+            {t.sucursales.asignados(asignados)}
           </p>
         </div>
         {editable && (
           <>
-            <button onClick={() => setEditando(true)} aria-label="Editar" className="grid size-8 place-items-center rounded-full text-suave hover:bg-fondo">
+            <button onClick={() => setEditando(true)} aria-label={t.comun.editar} className="grid size-8 place-items-center rounded-full text-suave hover:bg-fondo">
               <Pencil className="size-4" />
             </button>
             {!unica && (
@@ -98,7 +101,7 @@ export function FilaSucursal({
                 className="px-3 py-1.5 text-xs"
                 disabled={pendiente}
                 onClick={() => {
-                  if (!confirm(`¿Cerrar la sucursal "${sucursal.nombre}"? Su historial de ventas se conserva.`)) return;
+                  if (!confirm(t.sucursales.confirmarCerrar(sucursal.nombre))) return;
                   setError(undefined);
                   iniciar(async () => {
                     const r = await desactivarSucursal(sucursal.id);
@@ -106,7 +109,7 @@ export function FilaSucursal({
                   });
                 }}
               >
-                Cerrar sucursal
+                {t.sucursales.cerrar}
               </Boton>
             )}
           </>

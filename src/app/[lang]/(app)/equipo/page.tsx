@@ -3,17 +3,21 @@ import { headers } from "next/headers";
 import { Suspense } from "react";
 import QRCode from "qrcode";
 import { obtenerContexto } from "@/lib/contexto";
-import { fecha } from "@/lib/formato";
+import { obtenerI18n } from "@/i18n/servidor";
 import { ROLES, type Rol } from "@/lib/tipos";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { FilaMiembro, FormInvitacion, TarjetaInvitacion } from "./componentes";
 
-export const metadata: Metadata = { title: "Equipo" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.equipo.titulo };
+}
 
-export default function EquipoPage() {
+export default async function EquipoPage() {
+  const { t } = await obtenerI18n();
   return (
     <>
-      <Encabezado titulo="Equipo" subtitulo="Personas de tu negocio y sus cargos" />
+      <Encabezado titulo={t.equipo.titulo} subtitulo={t.equipo.subtitulo} />
       <Suspense fallback={<Cargando />}>
         <Contenido />
       </Suspense>
@@ -22,7 +26,7 @@ export default function EquipoPage() {
 }
 
 async function Contenido() {
-  const { supabase, negocio, rol, esAdmin, userId, sucursales, sucursal } = await obtenerContexto();
+  const [{ supabase, negocio, rol, esAdmin, userId, sucursales, sucursal }, { t, f }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
 
   const [{ data: miembros }, { data: invitaciones }] = await Promise.all([
     supabase
@@ -54,7 +58,13 @@ async function Contenido() {
           rol: i.rol as Rol,
           enlace,
           qr: await QRCode.toString(enlace, { type: "svg", margin: 1, color: { dark: "#1c1c1c", light: "#ffffff" } }),
-          detalle: `${(i.sucursales as unknown as { nombre: string } | null)?.nombre ? `${(i.sucursales as unknown as { nombre: string }).nombre} · ` : ""}${i.usos_max == null ? `Uso ilimitado · ${i.usos} usos` : "Un solo uso"} · vence ${fecha(i.expira_en)}`,
+          detalle: [
+            (i.sucursales as unknown as { nombre: string } | null)?.nombre,
+            i.usos_max == null ? t.equipo.usoIlimitado(i.usos) : t.equipo.unSoloUso,
+            t.equipo.vence(f.fecha(i.expira_en)),
+          ]
+            .filter(Boolean)
+            .join(" · "),
           creador: (i.perfiles as unknown as { nombre: string } | null)?.nombre ?? "—",
         };
       }),
@@ -63,7 +73,7 @@ async function Contenido() {
   return (
     <div className="grid gap-6 xl:grid-cols-[1fr_420px] [&>*]:min-w-0">
       <Tarjeta>
-        <h2 className="mb-4 font-semibold">Miembros ({miembros?.length ?? 0})</h2>
+        <h2 className="mb-4 font-semibold">{t.equipo.miembros(miembros?.length ?? 0)}</h2>
         <ul className="divide-y divide-linea">
           {miembros?.map((m) => {
             const perfil = m.perfiles as unknown as { nombre: string; email: string | null } | null;
@@ -78,7 +88,7 @@ async function Contenido() {
                 nombre={perfil?.nombre ?? "—"}
                 email={perfil?.email ?? ""}
                 rol={suRol}
-                desde={fecha(m.created_at)}
+                desde={f.fecha(m.created_at)}
                 esYo={esYo}
                 puedeGestionar={puedeGestionar}
                 rolesAsignables={rol === "dueno" ? ["dueno", "admin", "empleado"] : ["empleado"]}
@@ -90,9 +100,9 @@ async function Contenido() {
           })}
         </ul>
         <div className="mt-6 rounded-2xl bg-panel p-4 text-xs text-suave">
-          {(Object.keys(ROLES) as Rol[]).map((r) => (
+          {ROLES.map((r) => (
             <p key={r}>
-              <b className="text-tinta">{ROLES[r].nombre}:</b> {ROLES[r].descripcion}.
+              <b className="text-tinta">{t.roles[r].nombre}:</b> {t.roles[r].descripcion}.
             </p>
           ))}
         </div>
@@ -101,9 +111,9 @@ async function Contenido() {
       {esAdmin ? (
         <div className="space-y-4">
           <Tarjeta>
-            <h2 className="mb-1 font-semibold">Invitar personas</h2>
+            <h2 className="mb-1 font-semibold">{t.equipo.invitar}</h2>
             <p className="mb-4 text-sm text-suave">
-              Genera un código. La persona crea su cuenta y lo ingresa, o escanea el QR con su celular.
+              {t.equipo.invitarAyuda}
             </p>
             <FormInvitacion puedeInvitarAdmin={rol === "dueno"} sucursales={sucursales} sucursalPorDefecto={sucursal?.id} />
           </Tarjeta>
@@ -113,7 +123,7 @@ async function Contenido() {
         </div>
       ) : (
         <Tarjeta className="h-fit text-sm text-suave">
-          Tu cargo es <b className="text-tinta">{ROLES[rol].nombre}</b>. Para invitar personas, pídeselo al dueño o a un administrador.
+          {t.equipo.tuCargoEs} <b className="text-tinta">{t.roles[rol].nombre}</b>. {t.equipo.pideleAlDueno}
         </Tarjeta>
       )}
     </div>

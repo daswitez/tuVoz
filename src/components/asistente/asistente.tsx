@@ -9,7 +9,7 @@ import { ArrowRightLeft, AudioLines, Check, Loader2, Mic, MicOff, Package, Packa
 import { confirmarPropuesta, conversar, usarHerramienta, type Evento } from "@/lib/asistente/acciones";
 import type { Ejecutada, Origen, Propuesta, QrProducto } from "@/lib/asistente/tipos";
 import { PanelQr } from "@/components/qr/panel-qr";
-import { cantidad as fmtCantidad } from "@/lib/formato";
+import { useI18n } from "@/i18n/cliente";
 import { iniciarVoz, type ControlVoz } from "./voz";
 import { ModoVoz } from "./modo-voz";
 
@@ -29,23 +29,12 @@ type MensajeTexto = Extract<Mensaje, { tipo: "usuario" | "asistente" }>;
 
 type EstadoVoz = "apagada" | "conectando" | "escuchando" | "hablando";
 
-const SUGERENCIAS = [
-  "¿Cuánto vendí hoy?",
-  "Registra una venta de 2 …",
-  "¿Qué productos tienen poco stock?",
-  "Llegaron 10 de …",
-  "Crea un producto …",
-];
-
 let siguienteId = 1;
 const nuevoId = () => siguienteId++;
 
-function formatoMoneda(v: number) {
-  return new Intl.NumberFormat("es", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-}
-
 /** Botón flotante (escritorio). En el celular lo abre el botón central de la barra inferior. */
 export function Asistente() {
+  const { t } = useI18n();
   const router = useRouter();
   const [abierto, setAbierto] = useState(false);
   const [mensajes, setMensajes] = useState<Mensaje[]>([]);
@@ -157,6 +146,7 @@ export function Asistente() {
         router.refresh();
       }
       agregar({ tipo: "ejecutada", ejecutada: r });
+      // Nota interna para el modelo (no se muestra): el modelo responde en el idioma del usuario.
       const nota = `[Confirmé con el botón] ${r.ok ? "Resultado" : "Error"}: ${r.mensaje}${r.aviso ? ` ${r.aviso}` : ""}`;
       if (voz.current) voz.current.enviarTexto(nota);
       else anotarEnHistorial(nota);
@@ -174,7 +164,7 @@ export function Asistente() {
 
   function elegirOpcion(idMensaje: number, opcion: string) {
     setMensajes((ms) => ms.map((m) => (m.id === idMensaje && m.tipo === "opciones" ? { ...m, usada: true } : m)));
-    enviar(`Me refiero a: ${opcion}`);
+    enviar(t.asistente.meRefiero(opcion));
   }
 
   // ------------------------------------------------------------------- voz
@@ -237,6 +227,7 @@ export function Asistente() {
           } else setEstadoVoz(e);
         },
         alError: (msg) => agregar({ tipo: "error", texto: msg }),
+        textos: { sinMicrofono: t.asistente.sinMicrofono, seCorto: t.asistente.seCorto },
       });
       const control = voz.current;
       setNiveles(() => control.niveles);
@@ -246,7 +237,7 @@ export function Asistente() {
       const msg = e instanceof Error ? e.message : String(e);
       agregar({
         tipo: "error",
-        texto: /permission|denied|NotAllowed/i.test(msg) ? "Necesito permiso para usar el micrófono." : msg,
+        texto: /permission|denied|NotAllowed/i.test(msg) ? t.asistente.permisoMicrofono : msg,
       });
     }
   }
@@ -322,7 +313,7 @@ export function Asistente() {
       {/* Burbuja flotante (escritorio) */}
       <button
         onClick={() => setAbierto(true)}
-        aria-label="Abrir asistente"
+        aria-label={t.asistente.abrir}
         className={clsx(
           "fixed bottom-6 right-6 z-30 hidden size-14 place-items-center rounded-full bg-oscuro text-miel shadow-xl ring-4 ring-white transition hover:scale-105 lg:grid",
           abierto && "lg:hidden",
@@ -335,7 +326,7 @@ export function Asistente() {
         <div className="fixed inset-0 z-40 flex justify-end bg-black/20 lg:bg-transparent" onClick={() => setAbierto(false)}>
           <section
             role="dialog"
-            aria-label="Asistente"
+            aria-label={t.asistente.titulo}
             onClick={(e) => e.stopPropagation()}
             className="flex h-full w-full flex-col bg-panel shadow-2xl sm:max-w-[420px] lg:m-4 lg:h-[calc(100%-2rem)] lg:rounded-[2rem] lg:ring-1 lg:ring-black/5"
           >
@@ -345,15 +336,15 @@ export function Asistente() {
                 <Sparkles className="size-4" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="font-semibold leading-tight">Asistente</p>
+                <p className="font-semibold leading-tight">{t.asistente.titulo}</p>
                 <p className="text-xs text-suave">
                   {estadoVoz === "conectando"
-                    ? "Conectando la voz…"
+                    ? t.asistente.conectandoVoz
                     : estadoVoz === "escuchando"
-                      ? "Te escucho… habla con normalidad"
+                      ? t.asistente.teEscucho
                       : estadoVoz === "hablando"
-                        ? "Hablando…"
-                        : "Escribe o toca el micrófono"}
+                        ? t.asistente.hablando
+                        : t.asistente.escribeOToca}
                 </p>
               </div>
               {vozActiva && vozMinimizada && (
@@ -361,10 +352,10 @@ export function Asistente() {
                   onClick={() => setVozMinimizada(false)}
                   className="flex items-center gap-1.5 rounded-full bg-oscuro px-3 py-1.5 text-xs text-white"
                 >
-                  <AudioLines className="size-3.5 text-miel" /> Modo voz
+                  <AudioLines className="size-3.5 text-miel" /> {t.asistente.modoVoz}
                 </button>
               )}
-              <button onClick={() => setAbierto(false)} aria-label="Cerrar asistente" className="grid size-9 place-items-center rounded-full hover:bg-black/5">
+              <button onClick={() => setAbierto(false)} aria-label={t.asistente.cerrar} className="grid size-9 place-items-center rounded-full hover:bg-black/5">
                 <X className="size-5" />
               </button>
             </header>
@@ -373,10 +364,10 @@ export function Asistente() {
             <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
               {mensajes.length === 0 && (
                 <div className="px-2 pt-6 text-center">
-                  <p className="font-medium">¿En qué te ayudo?</p>
-                  <p className="mt-1 text-sm text-suave">Puedo registrar ventas, crear productos, anotar mercadería que llega y responder sobre tu negocio.</p>
+                  <p className="font-medium">{t.asistente.enQueAyudo}</p>
+                  <p className="mt-1 text-sm text-suave">{t.asistente.puedo}</p>
                   <div className="mt-5 flex flex-wrap justify-center gap-2">
-                    {SUGERENCIAS.map((s) => (
+                    {t.asistente.sugerencias.map((s) => (
                       <button
                         key={s}
                         onClick={() => (s.includes("…") ? setTexto(s.replace(" …", " ").replace("…", "")) : enviar(s))}
@@ -440,7 +431,7 @@ export function Asistente() {
                         </span>
                         {m.ejecutada.enlace && (
                           <Link href={m.ejecutada.enlace} onClick={() => setAbierto(false)} className="shrink-0 text-xs font-medium underline">
-                            {m.ejecutada.textoEnlace ?? "Ver"}
+                            {m.ejecutada.textoEnlace ?? t.comun.ver}
                           </Link>
                         )}
                       </div>
@@ -461,7 +452,7 @@ export function Asistente() {
 
               {pensando && (
                 <p className="flex w-fit items-center gap-2 rounded-2xl bg-white px-3.5 py-2 text-sm text-suave ring-1 ring-black/5">
-                  <Loader2 className="size-4 animate-spin" /> Pensando…
+                  <Loader2 className="size-4 animate-spin" /> {t.asistente.pensando}
                 </p>
               )}
               <div ref={fin} />
@@ -486,7 +477,7 @@ export function Asistente() {
                   type="button"
                   onClick={alternarVoz}
                   disabled={estadoVoz === "conectando"}
-                  aria-label={vozActiva ? "Terminar conversación por voz" : "Hablar con el asistente"}
+                  aria-label={vozActiva ? t.asistente.terminarVoz : t.asistente.hablarCon}
                   className={clsx(
                     "relative grid size-11 shrink-0 place-items-center rounded-full transition",
                     vozActiva ? "bg-peligro text-white" : "bg-oscuro text-white hover:bg-black",
@@ -504,14 +495,15 @@ export function Asistente() {
                 <input
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
-                  placeholder={vozActiva ? "También puedes escribir…" : "Ej: vendí 2 telas oveja tomé"}
-                  aria-label="Mensaje para el asistente"
+                  placeholder={vozActiva ? t.asistente.tambienEscribir : t.asistente.placeholder}
+                  maxLength={500}
+                  aria-label={t.asistente.mensaje}
                   className="min-w-0 flex-1 rounded-full border border-linea bg-white px-4 py-2.5 text-sm outline-none focus:border-oscuro"
                 />
                 <button
                   type="submit"
                   disabled={!texto.trim() || pensando}
-                  aria-label="Enviar"
+                  aria-label={t.asistente.enviar}
                   className="grid size-11 shrink-0 place-items-center rounded-full bg-miel text-tinta disabled:opacity-40"
                 >
                   <Send className="size-4" />
@@ -548,6 +540,9 @@ function TarjetaPropuesta({
   onConfirmar: () => void;
   onCancelar: () => void;
 }) {
+  const { t, f } = useI18n();
+  const formatoMoneda = (v: number) => f.numero(v);
+  const fmtCantidad = f.cantidad;
   const icono = {
     venta: <Receipt className="size-4" />,
     traspaso: <ArrowRightLeft className="size-4" />,
@@ -555,13 +550,7 @@ function TarjetaPropuesta({
     anulacion: <Undo2 className="size-4" />,
     producto: <Package className="size-4" />,
   }[p.tipo];
-  const titulo = {
-    venta: "Venta",
-    traspaso: "Traspaso",
-    entrada: "Llegó mercadería",
-    anulacion: "Anular venta",
-    producto: "Producto nuevo",
-  }[p.tipo];
+  const titulo = t.asistente.tarjeta[p.tipo];
 
   return (
     <div
@@ -573,8 +562,8 @@ function TarjetaPropuesta({
     >
       <p className="mb-2 flex items-center gap-2 text-sm font-semibold">
         {icono} {titulo}
-        {estado === "confirmada" && <span className="ml-auto rounded-full bg-salvia px-2 py-0.5 text-[11px] font-medium">Hecho</span>}
-        {estado === "cancelada" && <span className="ml-auto text-[11px] font-normal text-suave">Descartado</span>}
+        {estado === "confirmada" && <span className="ml-auto rounded-full bg-salvia px-2 py-0.5 text-[11px] font-medium">{t.asistente.hecho}</span>}
+        {estado === "cancelada" && <span className="ml-auto text-[11px] font-normal text-suave">{t.asistente.descartado}</span>}
       </p>
 
       {p.tipo === "venta" && (
@@ -590,14 +579,14 @@ function TarjetaPropuesta({
             ))}
           </ul>
           <p className="mt-2 flex justify-between border-t border-linea pt-2 text-sm">
-            <span className="text-suave">Total · {p.sucursal.nombre}</span>
+            <span className="text-suave">{t.comun.total} · {p.sucursal.nombre}</span>
             <span className="font-semibold tabular-nums">{formatoMoneda(p.total)}</span>
           </p>
         </>
       )}
       {p.tipo === "traspaso" && (
         <p className="text-sm">
-          {fmtCantidad(p.cantidad, p.producto.unidad)} de <b>{p.producto.nombre}</b>
+          {fmtCantidad(p.cantidad, p.producto.unidad)} {t.asistente.de} <b>{p.producto.nombre}</b>
           <br />
           <span className="text-suave">
             {p.origen.nombre} → {p.destino.nombre}
@@ -606,35 +595,39 @@ function TarjetaPropuesta({
       )}
       {p.tipo === "entrada" && (
         <p className="text-sm">
-          +{fmtCantidad(p.cantidad, p.producto.unidad)} de <b>{p.producto.nombre}</b>
+          +{fmtCantidad(p.cantidad, p.producto.unidad)} {t.asistente.de} <b>{p.producto.nombre}</b>
           <br />
-          <span className="text-suave">en {p.sucursal.nombre}</span>
+          <span className="text-suave">{t.asistente.enSucursal(p.sucursal.nombre)}</span>
         </p>
       )}
       {p.tipo === "anulacion" && (
         <p className="text-sm">
           {p.venta.resumen}
           <br />
-          <span className="text-suave">Total {formatoMoneda(p.venta.total)} · el stock se devuelve</span>
+          <span className="text-suave">
+            {t.comun.total} {formatoMoneda(p.venta.total)} · {t.asistente.stockSeDevuelve}
+          </span>
         </p>
       )}
       {p.tipo === "producto" && (
         <div className="text-sm">
           <p className="font-medium">{p.nombre}</p>
           <p className="text-suave">
-            {formatoMoneda(p.precio_venta)} por {p.unidad}
-            {p.precio_costo != null && ` · costo ${formatoMoneda(p.precio_costo)}`}
+            {t.asistente.porUnidad(formatoMoneda(p.precio_venta), f.unidad(p.unidad))}
+            {p.precio_costo != null && t.asistente.costoX(formatoMoneda(p.precio_costo))}
           </p>
-          {p.categoria && <p className="text-suave">Categoría: {p.categoria.nombre}</p>}
+          {p.categoria && <p className="text-suave">{t.asistente.categoriaX(p.categoria.nombre)}</p>}
           {p.stock_inicial > 0 && p.sucursal && (
-            <p className="text-suave">
-              Stock: {fmtCantidad(p.stock_inicial, p.unidad)} en {p.sucursal.nombre}
-            </p>
+            <p className="text-suave">{t.asistente.stockEn(fmtCantidad(p.stock_inicial, p.unidad), p.sucursal.nombre)}</p>
           )}
-          <p className="mt-2 text-xs text-suave">La foto y la etiqueta QR se agregan después, desde la ficha del producto.</p>
+          <p className="mt-2 text-xs text-suave">{t.asistente.fotoDespues}</p>
         </div>
       )}
-      {"nota" in p && p.nota && <p className="mt-1 text-xs text-suave">Nota: {p.nota}</p>}
+      {"nota" in p && p.nota && (
+        <p className="mt-1 text-xs text-suave">
+          {t.comun.nota}: {p.nota}
+        </p>
+      )}
 
       {estado === "pendiente" && (
         <div className="mt-3 flex gap-2">
@@ -643,10 +636,10 @@ function TarjetaPropuesta({
             disabled={ocupado}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-oscuro py-2 text-sm font-medium text-white disabled:opacity-50"
           >
-            {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Confirmar
+            {ocupado ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} {t.asistente.confirmar}
           </button>
           <button onClick={onCancelar} disabled={ocupado} className="rounded-full px-4 py-2 text-sm text-suave ring-1 ring-linea hover:bg-fondo">
-            Cancelar
+            {t.comun.cancelar}
           </button>
         </div>
       )}

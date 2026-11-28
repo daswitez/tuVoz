@@ -4,24 +4,28 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Package, Plus, Search, Tags } from "lucide-react";
 import { obtenerContexto } from "@/lib/contexto";
-import { cantidad, dinero } from "@/lib/formato";
+import { obtenerI18n } from "@/i18n/servidor";
 import { urlFoto } from "@/lib/supabase/env";
 import { Cargando, Encabezado, Vacio } from "@/components/ui";
 import { BuscarPorQr } from "@/components/qr/buscar-por-qr";
 
-export const metadata: Metadata = { title: "Productos" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.productos.titulo };
+}
 
-export default function ProductosPage({ searchParams }: PageProps<"/productos">) {
+export default async function ProductosPage({ searchParams }: PageProps<"/[lang]/productos">) {
+  const { t } = await obtenerI18n();
   return (
     <>
       <Encabezado
-        titulo="Productos"
-        subtitulo="Tu inventario"
+        titulo={t.productos.titulo}
+        subtitulo={t.productos.subtitulo}
         accion={
           <div className="flex flex-wrap items-start gap-2">
-            <BuscarPorQr />
+            <BuscarPorQr texto={t.qr.buscarConQr} />
             <Link href="/categorias" className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2.5 text-sm ring-1 ring-linea">
-              <Tags className="size-4" /> Categorías
+              <Tags className="size-4" /> {t.nav.categorias}
             </Link>
             <Suspense>
               <BotonNuevo />
@@ -37,21 +41,21 @@ export default function ProductosPage({ searchParams }: PageProps<"/productos">)
 }
 
 async function BotonNuevo() {
-  const { esAdmin } = await obtenerContexto();
+  const [{ esAdmin }, { t }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
   if (!esAdmin) return null;
   return (
     <Link href="/productos/nuevo" className="inline-flex items-center gap-2 rounded-full bg-oscuro px-5 py-2.5 text-sm font-medium text-white">
-      <Plus className="size-4" /> Nuevo producto
+      <Plus className="size-4" /> {t.productos.nuevo}
     </Link>
   );
 }
 
-async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["searchParams"] }) {
+async function Lista({ searchParams }: { searchParams: PageProps<"/[lang]/productos">["searchParams"] }) {
   const params = await searchParams;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const cat = typeof params.cat === "string" ? params.cat : "";
   const qr = typeof params.qr === "string" ? params.qr.trim() : "";
-  const { supabase, negocio, esAdmin, sucursal } = await obtenerContexto();
+  const [{ supabase, negocio, esAdmin, sucursal }, { t, f }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
 
   // Búsqueda por etiqueta QR: si un producto la tiene, se abre directo su ficha.
   if (qr) {
@@ -65,13 +69,13 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["
     if (encontrado) redirect(`/productos/${encontrado.id}`);
     return (
       <Vacio
-        titulo="Ningún producto tiene este QR"
-        texto="Esta etiqueta todavía no está en ningún producto. Para agregarla, entra al producto y toca «Subir foto del QR»."
+        titulo={t.productos.qrNoEncontrado}
+        texto={t.productos.qrNoEncontradoTexto}
         accion={
           <div className="flex flex-wrap justify-center gap-2">
-            <BuscarPorQr texto="Escanear otro" />
+            <BuscarPorQr texto={t.productos.escanearOtro} />
             <Link href="/productos" className="inline-flex items-center gap-2 rounded-full bg-oscuro px-4 py-2.5 text-sm text-white">
-              Ver todos los productos
+              {t.productos.verTodos}
             </Link>
           </div>
         }
@@ -108,27 +112,27 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["
           <input
             name="q"
             defaultValue={q}
-            placeholder="Buscar producto..."
+            placeholder={t.productos.buscar}
             className="w-full rounded-full border border-linea bg-white py-2.5 pl-10 pr-4 text-sm outline-none focus:border-oscuro"
           />
         </div>
         <select name="cat" defaultValue={cat} className="rounded-full border border-linea bg-white px-4 py-2.5 text-sm">
-          <option value="">Todas las categorías</option>
-          <option value="sin">Sin categoría</option>
+          <option value="">{t.productos.todasCategorias}</option>
+          <option value="sin">{t.comun.sinCategoria}</option>
           {categorias?.map((c) => (
             <option key={c.id} value={c.id}>
               {c.nombre}
             </option>
           ))}
         </select>
-        <button className="rounded-full bg-white px-5 py-2.5 text-sm ring-1 ring-linea">Filtrar</button>
+        <button className="rounded-full bg-white px-5 py-2.5 text-sm ring-1 ring-linea">{t.productos.filtrar}</button>
       </form>
 
       {!productos?.length ? (
         <Vacio
-          titulo={q || cat ? "No hay productos con ese filtro" : "Aún no tienes productos"}
-          texto={q || cat ? undefined : "Carga tu primer producto: con o sin foto, solo nombre y precio."}
-          accion={!q && !cat && esAdmin && <Link href="/productos/nuevo" className="text-sm underline">Crear producto</Link>}
+          titulo={q || cat ? t.productos.sinFiltro : t.productos.aunNoTienes}
+          texto={q || cat ? undefined : t.productos.cargaElPrimero}
+          accion={!q && !cat && esAdmin && <Link href="/productos/nuevo" className="text-sm underline">{t.productos.crearProducto}</Link>}
         />
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -155,8 +159,8 @@ async function Lista({ searchParams }: { searchParams: PageProps<"/productos">["
                       </span>
                     )}
                     <div className="mt-1 flex items-baseline justify-between gap-2 text-sm">
-                      <span className="font-semibold">{dinero(p.precio_venta, negocio.moneda)}</span>
-                      <span className={bajo ? "font-medium text-peligro" : "text-suave"}>Stock: {cantidad(stockDe(p), p.unidad)}</span>
+                      <span className="font-semibold">{f.dinero(p.precio_venta, negocio.moneda)}</span>
+                      <span className={bajo ? "font-medium text-peligro" : "text-suave"}>{t.productos.stockX(f.cantidad(stockDe(p), p.unidad))}</span>
                     </div>
                   </div>
                 </Link>

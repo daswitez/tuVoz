@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { obtenerContexto } from "@/lib/contexto";
+import { obtenerI18n } from "@/i18n/servidor";
 import { Cargando, Encabezado, Tarjeta } from "@/components/ui";
 import { FilaSucursal, FormNuevaSucursal } from "./componentes";
 
-export const metadata: Metadata = { title: "Sucursales" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.sucursales.titulo };
+}
 
-export default function SucursalesPage() {
+export default async function SucursalesPage() {
+  const { t } = await obtenerI18n();
   return (
     <div className="max-w-3xl">
-      <Encabezado
-        titulo="Sucursales"
-        subtitulo="Cada sucursal tiene su propio stock y sus ventas. Los productos y precios son comunes a todas."
-      />
+      <Encabezado titulo={t.sucursales.titulo} subtitulo={t.sucursales.subtitulo} />
       <Suspense fallback={<Cargando />}>
         <Contenido />
       </Suspense>
@@ -21,7 +23,7 @@ export default function SucursalesPage() {
 }
 
 async function Contenido() {
-  const { supabase, negocio, esAdmin, sucursales } = await obtenerContexto();
+  const [{ supabase, negocio, esAdmin, sucursales }, { t }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
   const { data: miembros } = await supabase.from("miembros").select("sucursal_id").eq("negocio_id", negocio.id);
 
   const asignados = (id: string) => (miembros ?? []).filter((m) => m.sucursal_id === id).length;
@@ -30,7 +32,7 @@ async function Contenido() {
     <div className="space-y-6">
       {esAdmin && (
         <Tarjeta>
-          <h2 className="mb-3 font-semibold">Nueva sucursal</h2>
+          <h2 className="mb-3 font-semibold">{t.sucursales.nueva}</h2>
           <FormNuevaSucursal />
         </Tarjeta>
       )}
@@ -40,7 +42,7 @@ async function Contenido() {
         ))}
       </ul>
       <p className="text-xs text-suave">
-        Para que un empleado trabaje solo en una sucursal, asígnasela en <b>Equipo</b> o al generar su invitación.
+        {t.sucursales.ayudaEmpleado} <b>{t.nav.equipo}</b> {t.sucursales.ayudaEmpleadoFin}
       </p>
     </div>
   );

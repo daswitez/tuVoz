@@ -1,5 +1,8 @@
+"use client";
+
 import clsx from "clsx";
 import type { ComponentProps, ReactNode } from "react";
+import { useI18n } from "@/i18n/cliente";
 
 export function Boton({
   variante = "primario",
@@ -94,8 +97,9 @@ export function Vacio({ titulo, texto, accion }: { titulo: string; texto?: strin
 }
 
 export function Cargando({ filas = 4 }: { filas?: number }) {
+  const { t } = useI18n();
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Cargando">
+    <div className="space-y-3" aria-busy="true" aria-label={t.comun.cargando}>
       {Array.from({ length: filas }).map((_, i) => (
         <div key={i} className="h-16 animate-pulse rounded-2xl bg-black/5" />
       ))}

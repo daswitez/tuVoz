@@ -4,9 +4,9 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { COOKIE_SUCURSAL, TODAS, obtenerContexto } from "@/lib/contexto";
+import { i18nAccion } from "@/i18n/servidor";
+import { traducirErrorBd, type Diccionario } from "@/i18n/diccionarios";
 import type { EstadoForm } from "@/lib/tipos";
-
-const SIN_PERMISO = "Solo el dueño o un administrador puede gestionar sucursales";
 
 /** Cambia la sucursal con la que se está trabajando (o "todas"). */
 export async function elegirSucursal(id: string) {
@@ -16,41 +16,44 @@ export async function elegirSucursal(id: string) {
   revalidatePath("/", "layout");
 }
 
-const esquema = z.object({
-  nombre: z.string().trim().min(1, "Escribe un nombre").max(60),
-  direccion: z.string().trim().max(200).optional(),
-});
+const esquema = (t: Diccionario) =>
+  z.object({
+    nombre: z.string().trim().min(1, t.sucursales.escribeNombre).max(60),
+    direccion: z.string().trim().max(200).optional(),
+  });
 
-function mensajeError(error: { code?: string; message: string }) {
-  return error.code === "23505" ? "Ya existe una sucursal con ese nombre" : error.message;
+function mensajeError(error: { code?: string; message: string }, t: Diccionario) {
+  return error.code === "23505" ? t.sucursales.repetida : traducirErrorBd(error.message, t);
 }
 
 export async function crearSucursal(_: EstadoForm, formData: FormData): Promise<EstadoForm> {
-  const datos = esquema.safeParse({ nombre: formData.get("nombre"), direccion: formData.get("direccion") ?? undefined });
+  const { t } = await i18nAccion();
+  const datos = esquema(t).safeParse({ nombre: formData.get("nombre"), direccion: formData.get("direccion") ?? undefined });
   if (!datos.success) return { error: datos.error.issues[0].message };
 
   const { supabase, negocio, esAdmin } = await obtenerContexto();
-  if (!esAdmin) return { error: SIN_PERMISO };
+  if (!esAdmin) return { error: t.sucursales.sinPermiso };
   const { error } = await supabase
     .from("sucursales")
     .insert({ negocio_id: negocio.id, nombre: datos.data.nombre, direccion: datos.data.direccion || null });
-  if (error) return { error: mensajeError(error) };
+  if (error) return { error: mensajeError(error, t) };
 
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function editarSucursal(id: string, _: EstadoForm, formData: FormData): Promise<EstadoForm> {
-  const datos = esquema.safeParse({ nombre: formData.get("nombre"), direccion: formData.get("direccion") ?? undefined });
+  const { t } = await i18nAccion();
+  const datos = esquema(t).safeParse({ nombre: formData.get("nombre"), direccion: formData.get("direccion") ?? undefined });
   if (!datos.success) return { error: datos.error.issues[0].message };
 
   const { supabase, esAdmin } = await obtenerContexto();
-  if (!esAdmin) return { error: SIN_PERMISO };
+  if (!esAdmin) return { error: t.sucursales.sinPermiso };
   const { error } = await supabase
     .from("sucursales")
     .update({ nombre: datos.data.nombre, direccion: datos.data.direccion || null })
     .eq("id", id);
-  if (error) return { error: mensajeError(error) };
+  if (error) return { error: mensajeError(error, t) };
 
   revalidatePath("/", "layout");
   return { ok: true };
@@ -58,15 +61,15 @@ export async function editarSucursal(id: string, _: EstadoForm, formData: FormDa
 
 /** Baja lógica: deja de aparecer, pero conserva su historial de ventas. */
 export async function desactivarSucursal(id: string): Promise<{ error?: string }> {
-  const { supabase, esAdmin, sucursales } = await obtenerContexto();
-  if (!esAdmin) return { error: SIN_PERMISO };
-  if (sucursales.length <= 1) return { error: "Tu negocio necesita al menos una sucursal activa" };
+  const [{ supabase, esAdmin, sucursales }, { t }] = await Promise.all([obtenerContexto(), i18nAccion()]);
+  if (!esAdmin) return { error: t.sucursales.sinPermiso };
+  if (sucursales.length <= 1) return { error: t.sucursales.necesitaUna };
 
   const { data: conStock } = await supabase.from("stock_sucursal").select("producto_id").eq("sucursal_id", id).gt("stock", 0).limit(1);
-  if (conStock?.length) return { error: "Esta sucursal todavía tiene stock. Traspásalo a otra sucursal antes de cerrarla." };
+  if (conStock?.length) return { error: t.sucursales.tieneStock };
 
   const { error } = await supabase.from("sucursales").update({ activa: false }).eq("id", id);
-  if (error) return { error: error.message };
+  if (error) return { error: traducirErrorBd(error.message, t) };
 
   revalidatePath("/", "layout");
   return {};

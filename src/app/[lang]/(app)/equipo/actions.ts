@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { COOKIE_NEGOCIO, obtenerContexto } from "@/lib/contexto";
+import { i18nAccion } from "@/i18n/servidor";
+import { traducirErrorBd } from "@/i18n/diccionarios";
 import type { EstadoForm } from "@/lib/tipos";
 
 const esquemaInvitacion = z.object({
@@ -15,8 +17,9 @@ const esquemaInvitacion = z.object({
 });
 
 export async function crearInvitacion(_: EstadoForm, formData: FormData): Promise<EstadoForm> {
+  const { t } = await i18nAccion();
   const datos = esquemaInvitacion.safeParse(Object.fromEntries(formData));
-  if (!datos.success) return { error: "Datos inválidos" };
+  if (!datos.success) return { error: t.comun.datosInvalidos };
 
   const { supabase, negocio } = await obtenerContexto();
   const { error } = await supabase.rpc("crear_invitacion", {
@@ -26,22 +29,22 @@ export async function crearInvitacion(_: EstadoForm, formData: FormData): Promis
     p_dias: datos.data.dias,
     p_sucursal_id: datos.data.sucursal_id && datos.data.sucursal_id !== "todas" ? datos.data.sucursal_id : null,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirErrorBd(error.message, t) };
 
   revalidatePath("/equipo");
   return { ok: true };
 }
 
 export async function revocarInvitacion(id: string) {
-  const { supabase } = await obtenerContexto();
-  await supabase.from("invitaciones").delete().eq("id", id);
+  const { supabase, negocio } = await obtenerContexto();
+  await supabase.from("invitaciones").delete().eq("id", id).eq("negocio_id", negocio.id);
   revalidatePath("/equipo");
 }
 
 export async function cambiarRol(userId: string, rol: string): Promise<{ error?: string }> {
   const { supabase, negocio } = await obtenerContexto();
   const { error } = await supabase.rpc("cambiar_rol", { p_negocio_id: negocio.id, p_user_id: userId, p_rol: rol });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirErrorBd(error.message, (await i18nAccion()).t) };
   revalidatePath("/equipo");
   return {};
 }
@@ -49,7 +52,7 @@ export async function cambiarRol(userId: string, rol: string): Promise<{ error?:
 export async function quitarMiembro(userId: string): Promise<{ error?: string }> {
   const { supabase, negocio, userId: yo } = await obtenerContexto();
   const { error } = await supabase.rpc("quitar_miembro", { p_negocio_id: negocio.id, p_user_id: userId });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirErrorBd(error.message, (await i18nAccion()).t) };
 
   if (userId === yo) {
     // Salió del negocio
@@ -68,7 +71,7 @@ export async function asignarSucursal(userId: string, sucursalId: string | null)
     p_user_id: userId,
     p_sucursal_id: sucursalId,
   });
-  if (error) return { error: error.message };
+  if (error) return { error: traducirErrorBd(error.message, (await i18nAccion()).t) };
   revalidatePath("/equipo");
   revalidatePath("/sucursales");
   return {};

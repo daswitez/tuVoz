@@ -1,15 +1,20 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { obtenerContexto } from "@/lib/contexto";
+import { obtenerI18n } from "@/i18n/servidor";
 import { Cargando, Encabezado, Tarjeta, Vacio } from "@/components/ui";
 import { FilaCategoria, FormNuevaCategoria } from "./formularios";
 
-export const metadata: Metadata = { title: "Categorías" };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await obtenerI18n();
+  return { title: t.categorias.titulo };
+}
 
-export default function CategoriasPage() {
+export default async function CategoriasPage() {
+  const { t } = await obtenerI18n();
   return (
     <div className="max-w-2xl">
-      <Encabezado titulo="Categorías" subtitulo="Agrupa tus productos para encontrarlos y analizarlos mejor" />
+      <Encabezado titulo={t.categorias.titulo} subtitulo={t.categorias.subtitulo} />
       <Suspense fallback={<Cargando />}>
         <Lista />
       </Suspense>
@@ -18,7 +23,7 @@ export default function CategoriasPage() {
 }
 
 async function Lista() {
-  const { supabase, negocio, esAdmin } = await obtenerContexto();
+  const [{ supabase, negocio, esAdmin }, { t }] = await Promise.all([obtenerContexto(), obtenerI18n()]);
   const { data } = await supabase
     .from("categorias")
     .select("id, nombre, color, productos(count)")
@@ -35,8 +40,8 @@ async function Lista() {
       )}
       {!data?.length ? (
         <Vacio
-          titulo="Todavía no hay categorías"
-          texto={esAdmin ? "Crea la primera con el formulario de arriba." : "El dueño o un administrador puede crearlas."}
+          titulo={t.categorias.vacio}
+          texto={esAdmin ? t.categorias.vacioAdmin : t.categorias.vacioEmpleado}
         />
       ) : (
         <ul className="space-y-2">

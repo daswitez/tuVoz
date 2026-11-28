@@ -8,6 +8,7 @@ import { BotonLeerQr } from "@/components/qr/leer-qr";
 import { ElegirImagen } from "@/components/elegir-imagen";
 import { Boton, Campo, MensajeError, Selector } from "@/components/ui";
 import { UNIDADES, type Categoria, type EstadoForm, type Producto } from "@/lib/tipos";
+import { useI18n } from "@/i18n/cliente";
 
 type Props = {
   accion: (estado: EstadoForm, formData: FormData) => Promise<EstadoForm>;
@@ -32,6 +33,7 @@ async function reducirImagen(archivo: File, maxLado = 1200): Promise<File> {
 }
 
 export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales = [], sucursalPorDefecto }: Props) {
+  const { t, f } = useI18n();
   const [estado, onSubmit, pendiente] = useFormAccion(accion);
   const [vista, setVista] = useState<string | null>(fotoUrl ?? null);
   const [quitar, setQuitar] = useState(false);
@@ -63,16 +65,16 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
     <form onSubmit={onSubmit} className="grid gap-6 lg:grid-cols-[220px_1fr]">
       {/* Foto */}
       <div>
-        <span className="mb-1.5 block text-sm font-medium">Foto (opcional)</span>
+        <span className="mb-1.5 block text-sm font-medium">{t.productos.foto}</span>
         <div className={`relative aspect-square rounded-2xl border-2 border-dashed border-linea bg-white ${vista ? "overflow-hidden" : ""}`}>
           {vista ? (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={vista} alt="Foto del producto" className="size-full object-cover" />
+              <img src={vista} alt={t.productos.fotoDelProducto} className="size-full object-cover" />
               <button
                 type="button"
                 onClick={quitarFoto}
-                aria-label="Quitar foto"
+                aria-label={t.productos.quitarFoto}
                 className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-black/60 text-white"
               >
                 <X className="size-4" />
@@ -86,7 +88,7 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
                 className="flex flex-col items-center justify-center gap-2 rounded-xl p-4 text-sm text-suave hover:bg-panel"
               >
                 <ImagePlus className="size-8" />
-                Agregar foto
+                {t.productos.agregarFoto}
               </ElegirImagen>
             </div>
           )}
@@ -97,49 +99,52 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
 
       {/* Datos */}
       <div className="space-y-4">
-        <Campo label="Nombre" name="nombre" defaultValue={producto?.nombre} placeholder="Ej: Tela oveja tomé 50 m" required />
+        <Campo label={t.comun.nombre} name="nombre" defaultValue={producto?.nombre} placeholder={t.productos.nombrePlaceholder} required />
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Selector label="Categoría" name="categoria_id" defaultValue={producto?.categoria_id ?? ""}>
-            <option value="">Sin categoría</option>
+          <Selector label={t.productos.categoria} name="categoria_id" defaultValue={producto?.categoria_id ?? ""}>
+            <option value="">{t.comun.sinCategoria}</option>
             {categorias.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.nombre}
               </option>
             ))}
           </Selector>
-          <Selector label="Se vende por" name="unidad" defaultValue={producto?.unidad ?? "unidad"}>
+          <Selector label={t.productos.seVendePor} name="unidad" defaultValue={producto?.unidad ?? "unidad"}>
             {unidades.map((u) => (
               <option key={u} value={u}>
-                {u}
+                {f.unidad(u)}
               </option>
             ))}
           </Selector>
         </div>
         {!categorias.length && (
           <p className="-mt-2 text-xs text-suave">
-            Aún no tienes categorías. <Link href="/categorias" className="underline">Crear una</Link>
+            {t.productos.sinCategorias}{" "}
+            <Link href="/categorias" className="underline">
+              {t.productos.crearUna}
+            </Link>
           </p>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <Campo label="Precio de venta" name="precio_venta" inputMode="decimal" defaultValue={producto?.precio_venta} placeholder="0.00" required />
+          <Campo label={t.productos.precioDeVenta} name="precio_venta" inputMode="decimal" defaultValue={producto?.precio_venta} placeholder="0.00" required />
           <Campo
-            label="Precio de costo (opcional)"
+            label={t.productos.precioDeCosto}
             name="precio_costo"
             inputMode="decimal"
             defaultValue={producto?.precio_costo ?? ""}
-            placeholder="Cuánto te cuesta a ti"
-            ayuda="Sirve para calcular tu ganancia"
+            placeholder={t.productos.cuantoTeCuesta}
+            ayuda={t.productos.sirveGanancia}
           />
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           {!editando && (
             <div className="flex gap-2">
-              <Campo label="Stock inicial" name="stock_inicial" inputMode="decimal" placeholder="0" className="min-w-0 flex-1" />
+              <Campo label={t.productos.stockInicial} name="stock_inicial" inputMode="decimal" placeholder="0" className="min-w-0 flex-1" />
               {sucursales.length > 1 && (
-                <Selector label="En sucursal" name="sucursal_id" defaultValue={sucursalPorDefecto} className="min-w-0 flex-1">
+                <Selector label={t.productos.enSucursal} name="sucursal_id" defaultValue={sucursalPorDefecto} className="min-w-0 flex-1">
                   {sucursales.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.nombre}
@@ -150,7 +155,7 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
             </div>
           )}
           <Campo
-            label="Avisar cuando el stock baje de"
+            label={t.productos.avisarStock}
             name="stock_minimo"
             inputMode="decimal"
             defaultValue={producto?.stock_minimo ?? ""}
@@ -159,36 +164,36 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
         </div>
 
         <div>
-          <span className="mb-1.5 block text-sm font-medium">Etiqueta QR (opcional)</span>
+          <span className="mb-1.5 block text-sm font-medium">{t.productos.etiquetaQrOpcional}</span>
           <input type="hidden" name="codigo_qr" value={codigoQr} />
           <div className="flex flex-wrap items-center gap-2">
             {codigoQr && (
               <span className="flex items-center gap-1.5 text-sm text-salvia-fuerte">
-                <CircleCheck className="size-4" /> Etiqueta cargada
+                <CircleCheck className="size-4" /> {t.productos.etiquetaCargada}
               </span>
             )}
-            <BotonLeerQr onCodigo={setCodigoQr} texto={codigoQr ? "Cambiar etiqueta" : "Subir foto del QR"} />
+            <BotonLeerQr onCodigo={setCodigoQr} texto={codigoQr ? t.productos.cambiarEtiqueta : t.productos.subirFotoQr} />
             {codigoQr && (
               <button type="button" onClick={() => setCodigoQr("")} className="px-2 text-sm text-suave hover:text-peligro">
-                Quitar
+                {t.comun.quitar}
               </button>
             )}
           </div>
           <p className="mt-1 text-xs text-suave">
-            ¿El producto tiene una etiqueta QR pegada? Sácale una foto y así lo encontrarás con solo escanearla.
+            {t.productos.qrAyuda}
           </p>
         </div>
 
         <Campo
-          label="Otros nombres (opcional)"
+          label={t.productos.otrosNombres}
           name="alias"
           defaultValue={producto?.alias.join(", ")}
-          placeholder="Ej: tela tomé, oveja 50"
-          ayuda="Separados por coma. Ayudan al asistente de voz a reconocer el producto."
+          placeholder={t.productos.otrosNombresPlaceholder}
+          ayuda={t.productos.otrosNombresAyuda}
         />
 
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium">Descripción (opcional)</span>
+          <span className="mb-1.5 block text-sm font-medium">{t.productos.descripcion}</span>
           <textarea
             name="descripcion"
             rows={2}
@@ -201,15 +206,15 @@ export function FormProducto({ accion, categorias, producto, fotoUrl, sucursales
 
         <div className="flex flex-wrap gap-2 pt-2">
           <Boton type="submit" disabled={pendiente}>
-            {pendiente ? "Guardando..." : editando ? "Guardar cambios" : "Crear producto"}
+            {pendiente ? t.comun.guardando : editando ? t.productos.guardarCambios : t.productos.crearProducto}
           </Boton>
           {!editando && (
             <Boton type="submit" name="seguir" value="1" variante="secundario" disabled={pendiente}>
-              Crear y agregar otro
+              {t.productos.crearYOtro}
             </Boton>
           )}
           <Link href={producto ? `/productos/${producto.id}` : "/productos"} className="px-4 py-2.5 text-sm text-suave hover:text-tinta">
-            Cancelar
+            {t.comun.cancelar}
           </Link>
         </div>
       </div>

@@ -34,6 +34,23 @@ src/
 supabase/migrations/          SQL del esquema
 ```
 
+## Idiomas (es · en · pt)
+
+- Las URLs no llevan prefijo (`/ventas`). El proxy elige el idioma (cookie `idioma` o el navegador)
+  y reescribe por dentro a `/{idioma}/ventas`, donde viven las páginas (`src/app/[lang]`).
+- Textos en `src/i18n/diccionarios/` (`es.ts` define la forma; `en.ts` y `pt.ts` deben tener las mismas claves).
+  Server Components: `obtenerI18n()`. Server Actions: `i18nAccion()`. Cliente: `useI18n()`.
+- Los errores de las funciones SQL vienen en español y se traducen con `traducirErrorBd`.
+- El asistente responde en el idioma de la interfaz.
+
+## Seguridad del asistente
+
+- Ejecutar `supabase/migrations/0007_limite_asistente.sql`: límite por usuario guardado en Postgres
+  (si falta, el servidor usa un límite en memoria, más débil). Valores ajustables con
+  `IA_CHAT_POR_MINUTO`, `IA_CHAT_POR_DIA`, `IA_VOZ_POR_10_MIN`, `IA_VOZ_POR_DIA`, `IA_HERRAMIENTAS_POR_MINUTO`.
+- El historial y las propuestas que manda el navegador se validan (`src/lib/asistente/validacion.ts`).
+- Las instrucciones limitan al asistente a temas del negocio y lo protegen de inyección de instrucciones.
+
 ## Decisiones
 
 - **Stock solo cambia vía funciones SQL** (`registrar_venta`, `anular_venta`, `mover_stock`),

@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
-import { dinero } from "@/lib/formato";
+import { useI18n } from "@/i18n/cliente";
 
 export type PuntoColumna = {
   /** Texto corto bajo la columna (ej: "lun 24") */
@@ -33,9 +33,6 @@ function ticksBonitos(max: number, cantidad = 4) {
   return ticks;
 }
 
-const compacto = new Intl.NumberFormat("es", { notation: "compact", maximumFractionDigits: 1 });
-const completo = new Intl.NumberFormat("es", { maximumFractionDigits: 0 });
-const formatoEje = (v: number) => (v >= 10000 ? compacto.format(v) : completo.format(v));
 
 /**
  * Gráfico de columnas de una sola serie (magnitud en el tiempo).
@@ -54,7 +51,11 @@ export function GraficoColumnas({
   const contenedor = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(600);
   const [activo, setActivo] = useState<number | null>(null);
-  const formatoValor = (v: number) => dinero(v, moneda);
+  const { t, f } = useI18n();
+  const formatoValor = (v: number) => f.dinero(v, moneda);
+  const compacto = f.numeroCon({ notation: "compact", maximumFractionDigits: 1 });
+  const completo = f.numeroCon({ maximumFractionDigits: 0 });
+  const formatoEje = (v: number) => (v >= 10000 ? compacto.format(v) : completo.format(v));
 
   useLayoutEffect(() => {
     const el = contenedor.current;
@@ -86,7 +87,7 @@ export function GraficoColumnas({
           width={ancho}
           height={MARGEN_SUP + ALTO_GRAFICO + ALTO_EJE}
           role="img"
-          aria-label={`${titulo}. Máximo ${formatoValor(max)}.`}
+          aria-label={t.graficos.maximo(titulo, formatoValor(max))}
           className="block"
         >
           {/* Grilla y eje Y */}
@@ -171,13 +172,13 @@ export function GraficoColumnas({
       </div>
 
       <details className="mt-2 text-xs text-suave">
-        <summary className="cursor-pointer select-none hover:text-tinta">Ver como tabla</summary>
+        <summary className="cursor-pointer select-none hover:text-tinta">{t.graficos.verComoTabla}</summary>
         <table className="mt-2 w-full text-left">
           <thead>
             <tr className="border-b border-linea">
-              <th className="py-1 font-medium">Periodo</th>
-              <th className="py-1 text-right font-medium">Total</th>
-              <th className="py-1 text-right font-medium">Detalle</th>
+              <th className="py-1 font-medium">{t.graficos.periodo}</th>
+              <th className="py-1 text-right font-medium">{t.comun.total}</th>
+              <th className="py-1 text-right font-medium">{t.graficos.detalle}</th>
             </tr>
           </thead>
           <tbody>
